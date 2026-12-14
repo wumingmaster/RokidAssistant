@@ -6,6 +6,12 @@
 - `Android/` 是 Android 手机 App 源码，支持眼镜设置、直连取景、相册与录音、延时摄影、全景与照片处理、练唱、对讲、日历和桌面小组件。
 - `GlassesCompanion/app/` 是眼镜配套源码，`GlassesCompanion/tools/` 包含 APK 构建脚本。
 
+## 在眼镜上看 Apple Watch 的 HRV
+
+[手表直连小米的使用与构建说明](WatchHRV/README.md) · 源码测试功能，需自行构建，旧版 0.2.5 下载包不含此功能。
+
+Apple Watch 通过蓝牙将最近一条心率变异性（SDNN）传到小米手机。打开安卓乐奇助手「日常 → 运动健康」，点「在眼镜上显示」，即可查看数值和测量时间。日常传输无需 iPhone 中转。手机端另可读取获授权的健康连接记录。
+
 ## 使用
 
 - 首次点「连接 / 授权眼镜」，在 Hi Rokid 中确认授权。之后打开乐奇助手，会等待 SDK 恢复蓝牙连接，并在连接后打开眼镜端应用。
@@ -40,7 +46,7 @@
 
 [下载 Android 0.2.5 签名 APK](https://github.com/wumingmaster/RokidAssistant/releases/download/android-v0.2.5/RokidAssistant-Android-0.2.5.apk) · [iOS 与安卓功能对照及实测记录](Android/PORTING.md)。支持 Android 9 或以上的 arm64 手机。先在 Rokid AI 配对眼镜，再打开乐奇助手点「连接并设置眼镜」。手机内置眼镜配套 0.70。配套缺失时，助手会发送并安装 APK。检测到旧版时，用户确认后可同签名覆盖升级。升级成功后，手机会显示眼镜实际运行的版本。
 
-安卓主界面顶部有六个页签，右上角显示眼镜与手机热点的连接状态，设备页左下角显示应用名称和版本。设备负责授权、安装配套和手机直连。拍摄提供取景和快门。相册负责照片、视频同步和眼镜截图。创作提供延时摄影、全景、夜景、星轨和慢镜头。音频集中录音、对讲、练唱和蓝牙输出。日常包含便签、日程和 Home Assistant。切换页签会保留输入和同步进度，桌面快门和小组件会直接打开相应页签。
+安卓主界面顶部有六个页签，右上角显示眼镜与手机热点的连接状态，设备页左下角显示应用名称和版本。设备负责授权、安装配套和手机直连。拍摄提供取景和快门。相册负责照片、视频同步和眼镜截图。创作提供延时摄影、全景、夜景、星轨和慢镜头。音频集中录音、对讲、练唱和蓝牙输出。日常包含运动健康、便签、日程和 Home Assistant。切换页签会保留输入和同步进度，桌面快门和小组件会直接打开相应页签。
 
 在「拍摄」页点「全屏取景」或点实时画面即可放大。底部「拍照」会将原片同步到手机。0.2.5 开始，助手进入前台时会检查 fir.im 的公开版本。发现更高的构建号时，页签上方会出现「查看更新」。点击后可在 fir.im 下载。成功检查后六小时内复用结果。
 
@@ -80,13 +86,13 @@ xcodebuild -workspace LeqiAssistant.xcworkspace -scheme LeqiAssistant -destinati
 
 ```sh
 python3 GlassesCompanion/tools/build_dev_apk.py \
-  --code 70 --version 0.70 \
+  --code 72 --version 0.72 \
   --sdk "$ANDROID_SDK_ROOT" \
   --signer-dir "$LEQI_APK_SIGNER_DIR" \
-  --output /tmp/rokid-companion-0.70.apk
+  --output /tmp/rokid-companion-0.72.apk
 ```
 
-连接支持调试的 Rokid 眼镜后，可用 `adb install -r /tmp/rokid-companion-0.70.apk` 安装。仓库包含源码、构建配置与安卓手机内置的公开配套 APK。眼镜 SDK 和签名材料在本地管理。
+连接支持调试的 Rokid 眼镜后，可用 `adb install -r /tmp/rokid-companion-0.72.apk` 安装。仓库包含源码、构建配置与安卓手机内置的公开配套 APK。眼镜 SDK 和签名材料在本地管理。
 
 ### 可选的家居和局域网更新
 

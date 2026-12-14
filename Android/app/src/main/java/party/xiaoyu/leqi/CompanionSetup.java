@@ -215,13 +215,13 @@ final class CompanionSetup {
     int major = Integer.parseInt(majorText), minor = Integer.parseInt(minorText);
     String version = majorText + "." + minorText;
     autoJoin = major > 0 || minor >= 69;
-    if (major > 0 || minor >= 70) {
+    if (major > 0 || minor >= 72) {
       enter(Stage.READY, "设置完成 · 眼镜配套 " + version, 0);
       host.ready();
     } else {
       fail("配套 " + version + " 需要升级");
       new AlertDialog.Builder(activity)
-          .setMessage("眼镜配套 " + version + " 可升级到 0.70，改善眼镜待机时连接取景热点的问题。现在升级？")
+          .setMessage("眼镜配套 " + version + " 可升级到 0.72，新增运动健康看板。现在升级？")
           .setPositiveButton(
               "升级",
               (d, b) -> {

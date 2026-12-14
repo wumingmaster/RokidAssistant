@@ -72,6 +72,9 @@ struct AssistantView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("运动健康") {
+                    NavigationLink("把 HRV 传给小米手机") { WatchHRVView() }
+                }
                 Section("眼镜连接") {
                     Label(connection.status, systemImage: "eyeglasses")
                         .accessibilityIdentifier("glassesStatus")

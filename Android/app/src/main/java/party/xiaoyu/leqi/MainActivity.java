@@ -28,6 +28,7 @@ import org.json.JSONObject;
 
 /** Android integration prototype. Does not log tokens or private home readings. */
 public final class MainActivity extends Activity {
+  private HealthPanel health;
   private static final String GLASSES = "party.xiaoyu.glasses.wakeprobe";
   private static final String HOME = BuildConfig.HOME_STATUS_URL;
   private TextView status, home, panoramaStatus;
@@ -171,7 +172,7 @@ public final class MainActivity extends Activity {
           network.stop();
         });
     TextView connectionHelp = new TextView(this);
-    connectionHelp.setText("在 Rokid AI 配对后，到「拍摄」点「开启眼镜取景器」。配套 0.70 可在连接时唤醒眼镜并自动加入手机热点。");
+    connectionHelp.setText("在 Rokid AI 配对后，到「拍摄」点「开启眼镜取景器」。配套 0.72 可在连接时唤醒眼镜并自动加入手机热点。");
     connectionHelp.setPadding(0, tabs.dp(12), 0, 0);
     box.addView(connectionHelp);
     box = tabs.page(AssistantTabs.Page.CAMERA);
@@ -412,6 +413,10 @@ public final class MainActivity extends Activity {
     addButton(box, "暂停眼镜当前音频", () -> audioCommand("AUDIO_BT_PAUSE"));
     addButton(box, "打开眼镜蓝牙设置", () -> audioCommand("AUDIO_BLUETOOTH_SETTINGS"));
     box = tabs.page(AssistantTabs.Page.LIFE);
+    health = new HealthPanel(this,tabs,box,new HealthPanel.Host(){
+      public boolean open(){ if(!ready())return false;openGlasses();return true; }
+      public boolean send(String cmd){ return sendCommand(cmd); }
+    });
     tabs.heading(box, "便签与日程");
     organizerText = new TextView(this);
     organizerText.setText("刷新后显示已同步至眼镜的便签和日程。");
@@ -752,6 +757,10 @@ public final class MainActivity extends Activity {
   @Override
   protected void onActivityResult(int requestCode, int resultCode, Intent data) {
     super.onActivityResult(requestCode, resultCode, data);
+    if (requestCode == HealthPanel.SCAN) {
+      if (resultCode == RESULT_OK && data != null) health.imported(data.getStringExtra("sample"));
+      return;
+    }
     if (requestCode == 713) {
       if (resultCode == RESULT_OK && data != null && data.getData() != null)
         processPanorama(data.getData());
@@ -868,7 +877,8 @@ public final class MainActivity extends Activity {
               Caps.Value v = caps.at(i);
               if (v.type() == Caps.Value.TYPE_STRING) {
                 String msg = v.getString();
-                if ("HOME_SCREEN_ON".equals(msg))
+                if(msg.startsWith("LEQI_HEALTH_OK:")) ui(()->health.ack(msg));
+                else if ("HOME_SCREEN_ON".equals(msg))
                   ui(
                       () -> {
                         if (homeToken.length() > 0) refreshHome();
@@ -1300,12 +1310,15 @@ public final class MainActivity extends Activity {
   @Override
   protected void onStart() {
     super.onStart();
+    health.foreground();
     linkTimer.post(refreshHotspot);
     appUpdate.check();
   }
 
   @Override
   protected void onStop() {
+    WatchSync.attach(health,false);
+    health.stop();
     linkTimer.removeCallbacks(refreshHotspot);
     super.onStop();
     if (fullscreen != null) fullscreen.dismiss();
@@ -1372,6 +1385,8 @@ public final class MainActivity extends Activity {
   @Override
   public void onRequestPermissionsResult(int r, String[] ps, int[] results) {
     super.onRequestPermissionsResult(r, ps, results);
+    if(r==HealthPanel.BLE) health.permissionResult();
+    if(r==HealthPanel.REQUEST) health.refresh(false);
     if (r == 87) OrganizerWidget.updateAll(this);
     if (r == 89) {
       network.permissionResult(results.length > 0 && results[0] == 0);
@@ -1476,6 +1491,7 @@ public final class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    if(health!=null)health.close();
     cancelPanorama();
     if (album != null) album.close();
     if (viewfinderLink != null) viewfinderLink.close();

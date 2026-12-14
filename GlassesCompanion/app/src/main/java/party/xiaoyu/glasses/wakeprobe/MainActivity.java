@@ -141,7 +141,9 @@ public final class MainActivity extends Activity {
         else if (count == 2) { bridgeState = "连续轻点三次记日记"; updateLabel(); }
     };
 
+    private HealthOverlay health;
     private void handleSingleFingerTap() {
+        if (health != null && health.hidePanel()) return;
         if (cameraPreview != null) { cameraPreview.stop("closed"); return; }
         if (updateChecking) { bridgeState = "更新处理中"; updateLabel(); return; }
         if (voiceInProgress) { bridgeState = diaryMode ? "正在处理日记" : "正在处理语音"; updateLabel(); return; }
@@ -254,6 +256,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (health != null && health.hidePanel()) return;
         if (updateReady != null) {
             updateReady.file.delete(); updateReady = null;
             bridgeState = "已取消更新"; updateLabel(); return;
@@ -610,6 +613,7 @@ public final class MainActivity extends Activity {
         label.setGravity(Gravity.START);
         root.addView(label, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         setContentView(root);
+        health = new HealthOverlay(this);
         previewRoot = root;
         String savedSchedule = getPreferences(MODE_PRIVATE).getString("rokid_schedule_mirror", null);
         assistantNote = new AssistantNoteReceiver(getPreferences(MODE_PRIVATE));
@@ -914,6 +918,10 @@ public final class MainActivity extends Activity {
         final String diagnostic = "未识别 内容项 " + (args == null ? "无" : args.size()) + " 大小 " + party.xiaoyu.leqi.media.MediaSize.display(bytes == null ? 0 : bytes.length);
         runOnUiThread(() -> {
             if (bridgeOwner != this) return;
+            if (received.startsWith(HealthOverlay.PREFIX)) {
+                if (health != null && !isFinishing() && hasWindowFocus()) health.receive(received);
+                return;
+            }
             messageCount++;
             if (received.startsWith(party.xiaoyu.leqi.media.ViewfinderRoute.CHECK) || received.startsWith(party.xiaoyu.leqi.media.ViewfinderRoute.JOIN) || received.startsWith(party.xiaoyu.leqi.media.ViewfinderRoute.RELEASE)) {
                 if(viewfinderWifi==null)viewfinderWifi=new ViewfinderWifi(this, this::sendVoiceEvent);
@@ -1105,7 +1113,7 @@ public final class MainActivity extends Activity {
     private static String findMessage(String text) {
         if (text == null) return "";
         int start = -1;
-        for (String prefix : new String[]{party.xiaoyu.leqi.media.ViewfinderRoute.CHECK,party.xiaoyu.leqi.media.ViewfinderRoute.JOIN,party.xiaoyu.leqi.media.ViewfinderRoute.RELEASE,"LEQI_VERSION_GET:",party.xiaoyu.leqi.media.AlbumWire.COMMAND, AssistantNoteReceiver.PREFIX, SystemDataMirror.REQUEST, GlassesCameraPreview.START, GlassesCameraPreview.STOP, GlassesCameraPreview.SHUTTER, GlassesBluetoothPlayback.PAUSE, GlassesBluetoothAudio.INFO, GlassesBluetoothAudio.SETTINGS, GlassesScreenshotService.COMMAND, "PHOTO_SCREENSHOT_SETUP", TimelapsePhotoCleanup.COMMAND, NativePhotoParallelTransfer.TIMELAPSE_MARK, NativePhotoParallelTransfer.TIMELAPSE_NEXT, "PHOTO_ALBUM_NEXT:", "PHOTO_NATIVE_PARALLEL:", "PHOTO_NATIVE_BENCH:", "PHOTO_NATIVE_ARM:", "PHOTO_NATIVE_FETCH:", "PHOTO_NET_PROBE:", "PHOTO_LINK_START", "PHOTO_LINK_ACK:", "UPDATE_CHECK", "PREVIEW_START", "PREVIEW_STOP", "PAIR_OFFER:", "PAIR_SECRET:", "HOME_JSON:", "HOME:", "VOICE_CONFIRM_REQUEST:", "VOICE_RESULT:", "VOICE_STATUS:", "DIARY_ACCEPT:", "DIARY_STATUS:", "DIARY_EXIT"}) {
+        for (String prefix : new String[]{HealthOverlay.PREFIX,party.xiaoyu.leqi.media.ViewfinderRoute.CHECK,party.xiaoyu.leqi.media.ViewfinderRoute.JOIN,party.xiaoyu.leqi.media.ViewfinderRoute.RELEASE,"LEQI_VERSION_GET:",party.xiaoyu.leqi.media.AlbumWire.COMMAND, AssistantNoteReceiver.PREFIX, SystemDataMirror.REQUEST, GlassesCameraPreview.START, GlassesCameraPreview.STOP, GlassesCameraPreview.SHUTTER, GlassesBluetoothPlayback.PAUSE, GlassesBluetoothAudio.INFO, GlassesBluetoothAudio.SETTINGS, GlassesScreenshotService.COMMAND, "PHOTO_SCREENSHOT_SETUP", TimelapsePhotoCleanup.COMMAND, NativePhotoParallelTransfer.TIMELAPSE_MARK, NativePhotoParallelTransfer.TIMELAPSE_NEXT, "PHOTO_ALBUM_NEXT:", "PHOTO_NATIVE_PARALLEL:", "PHOTO_NATIVE_BENCH:", "PHOTO_NATIVE_ARM:", "PHOTO_NATIVE_FETCH:", "PHOTO_NET_PROBE:", "PHOTO_LINK_START", "PHOTO_LINK_ACK:", "UPDATE_CHECK", "PREVIEW_START", "PREVIEW_STOP", "PAIR_OFFER:", "PAIR_SECRET:", "HOME_JSON:", "HOME:", "VOICE_CONFIRM_REQUEST:", "VOICE_RESULT:", "VOICE_STATUS:", "DIARY_ACCEPT:", "DIARY_STATUS:", "DIARY_EXIT"}) {
             int candidate = text.indexOf(prefix);
             if (candidate >= 0 && (start < 0 || candidate < start)) start = candidate;
         }
@@ -1325,7 +1333,7 @@ public final class MainActivity extends Activity {
         memoView.setVisibility(diaryMode || memo.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
         memoView.setText(memo);
         String shownState = cameraPreview == null ? bridgeState : "相机画面正在传给手机 · 轻点结束";
-        label.setText(shownState + "  " + connectionState + "\n" + directState + "  " + speechState + "\n小米同学 · v0.70");
+        label.setText(shownState + "  " + connectionState + "\n" + directState + "  " + speechState + "\n小米同学 · v0.72");
         if (previewUntil > android.os.SystemClock.elapsedRealtime()) {
             label.removeCallbacks(publishPreview); label.postDelayed(publishPreview, 300);
         }
@@ -1358,6 +1366,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        if (health != null) health.hidePanel();
         if (cameraPreview != null) cameraPreview.stop("closed");
         label.removeCallbacks(finishTapSequence); tapCount = 0;
         super.onPause();

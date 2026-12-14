@@ -31,6 +31,8 @@
 	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>在乐奇助手中查看、新增、编辑或删除 iPhone 系统日程，并在日程小组件中显示近期安排。</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>仅在你点击读取时查询最近一次心率变异性（SDNN），供你离线传给小米手机并在眼镜上查看。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>通过本地网络接收眼镜的实时相机画面、照片和截图。</string>
 	<key>NSMicrophoneUsageDescription</key>
