@@ -741,6 +741,10 @@ public final class MainActivity extends Activity {
                 GlassesBluetoothAudio.read(processContext, message.replaceAll("[^a-zA-Z0-9_:].*", ""));
                 return;
             }
+            if (message.startsWith(DisplayStream.COMMAND)) {
+                DisplayStream.receive(message.replaceAll("[^a-zA-Z0-9_:.-].*", ""));
+                return;
+            }
             if (message.startsWith(GlassesScreenshotService.COMMAND)) {
                 GlassesScreenshotService.receive(message.replaceAll("[^a-zA-Z0-9_:.\\-].*", ""));
                 return;
@@ -836,7 +840,7 @@ public final class MainActivity extends Activity {
         if (isFinishing() || isDestroyed() || (screenshotSetupDialog != null && screenshotSetupDialog.isShowing())) return;
         screenshotSetupDialog = new android.app.AlertDialog.Builder(this)
                 .setTitle("设置截图权限")
-                .setMessage("开启「乐奇助手截图」后，只有你在手机点击截图时才会读取眼镜屏幕，并将这一张图片传给你的 iPhone。可以随时在设置里关闭。")
+                .setMessage("开启「乐奇助手截图」后，可在手机上截屏或录制镜片画面。录屏还会使用眼镜麦克风。可随时在设置里关闭。")
                 .setPositiveButton("打开设置", (dialog, which) -> {
                     try {
                         startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
@@ -886,6 +890,13 @@ public final class MainActivity extends Activity {
     }
 
     private void startCameraPreview(GlassesCameraPreview.Request request) {
+        try {
+            startForegroundService(new Intent(this, CameraSessionService.class));
+        } catch (RuntimeException unavailable) {
+            java.util.Arrays.fill(request.key, (byte) 0);
+            sendVoiceEvent("CAMERA_LIVE_ISSUE:" + request.id + ":foreground");
+            return;
+        }
         previewKeepsScreenOn = (getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) == 0;
         if (previewKeepsScreenOn) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (viewfinderWifi != null) viewfinderWifi.cameraStarted();
@@ -893,6 +904,7 @@ public final class MainActivity extends Activity {
                 (id, shot, result) -> runOnUiThread(() -> sendVoiceEvent("CAMERA_LIVE_PHOTO:" + id + ":" + shot + ":" + result)),
                 (preview, reason) -> runOnUiThread(() -> {
             if (cameraPreview != preview) return;
+            stopService(new Intent(this, CameraSessionService.class));
             cameraPreview = null;
             lastStoppedCameraId = preview.id;
             if (previewKeepsScreenOn) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -1113,7 +1125,7 @@ public final class MainActivity extends Activity {
     private static String findMessage(String text) {
         if (text == null) return "";
         int start = -1;
-        for (String prefix : new String[]{HealthOverlay.PREFIX,party.xiaoyu.leqi.media.ViewfinderRoute.CHECK,party.xiaoyu.leqi.media.ViewfinderRoute.JOIN,party.xiaoyu.leqi.media.ViewfinderRoute.RELEASE,"LEQI_VERSION_GET:",party.xiaoyu.leqi.media.AlbumWire.COMMAND, AssistantNoteReceiver.PREFIX, SystemDataMirror.REQUEST, GlassesCameraPreview.START, GlassesCameraPreview.STOP, GlassesCameraPreview.SHUTTER, GlassesBluetoothPlayback.PAUSE, GlassesBluetoothAudio.INFO, GlassesBluetoothAudio.SETTINGS, GlassesScreenshotService.COMMAND, "PHOTO_SCREENSHOT_SETUP", TimelapsePhotoCleanup.COMMAND, NativePhotoParallelTransfer.TIMELAPSE_MARK, NativePhotoParallelTransfer.TIMELAPSE_NEXT, "PHOTO_ALBUM_NEXT:", "PHOTO_NATIVE_PARALLEL:", "PHOTO_NATIVE_BENCH:", "PHOTO_NATIVE_ARM:", "PHOTO_NATIVE_FETCH:", "PHOTO_NET_PROBE:", "PHOTO_LINK_START", "PHOTO_LINK_ACK:", "UPDATE_CHECK", "PREVIEW_START", "PREVIEW_STOP", "PAIR_OFFER:", "PAIR_SECRET:", "HOME_JSON:", "HOME:", "VOICE_CONFIRM_REQUEST:", "VOICE_RESULT:", "VOICE_STATUS:", "DIARY_ACCEPT:", "DIARY_STATUS:", "DIARY_EXIT"}) {
+        for (String prefix : new String[]{HealthOverlay.PREFIX,party.xiaoyu.leqi.media.ViewfinderRoute.CHECK,party.xiaoyu.leqi.media.ViewfinderRoute.JOIN,party.xiaoyu.leqi.media.ViewfinderRoute.RELEASE,"LEQI_VERSION_GET:",party.xiaoyu.leqi.media.AlbumWire.COMMAND, AssistantNoteReceiver.PREFIX, SystemDataMirror.REQUEST, GlassesCameraPreview.START, GlassesCameraPreview.STOP, GlassesCameraPreview.SHUTTER, GlassesBluetoothPlayback.PAUSE, GlassesBluetoothAudio.INFO, GlassesBluetoothAudio.SETTINGS, DisplayStream.COMMAND, GlassesScreenshotService.COMMAND, "PHOTO_SCREENSHOT_SETUP", TimelapsePhotoCleanup.COMMAND, NativePhotoParallelTransfer.TIMELAPSE_MARK, NativePhotoParallelTransfer.TIMELAPSE_NEXT, "PHOTO_ALBUM_NEXT:", "PHOTO_NATIVE_PARALLEL:", "PHOTO_NATIVE_BENCH:", "PHOTO_NATIVE_ARM:", "PHOTO_NATIVE_FETCH:", "PHOTO_NET_PROBE:", "PHOTO_LINK_START", "PHOTO_LINK_ACK:", "UPDATE_CHECK", "PREVIEW_START", "PREVIEW_STOP", "PAIR_OFFER:", "PAIR_SECRET:", "HOME_JSON:", "HOME:", "VOICE_CONFIRM_REQUEST:", "VOICE_RESULT:", "VOICE_STATUS:", "DIARY_ACCEPT:", "DIARY_STATUS:", "DIARY_EXIT"}) {
             int candidate = text.indexOf(prefix);
             if (candidate >= 0 && (start < 0 || candidate < start)) start = candidate;
         }
@@ -1333,7 +1345,7 @@ public final class MainActivity extends Activity {
         memoView.setVisibility(diaryMode || memo.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
         memoView.setText(memo);
         String shownState = cameraPreview == null ? bridgeState : "相机画面正在传给手机 · 轻点结束";
-        label.setText(shownState + "  " + connectionState + "\n" + directState + "  " + speechState + "\n小米同学 · v0.72");
+        label.setText(shownState + "  " + connectionState + "\n" + directState + "  " + speechState + "\n小米同学 · v0.73");
         if (previewUntil > android.os.SystemClock.elapsedRealtime()) {
             label.removeCallbacks(publishPreview); label.postDelayed(publishPreview, 300);
         }
@@ -1367,7 +1379,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         if (health != null) health.hidePanel();
-        if (cameraPreview != null) cameraPreview.stop("closed");
+        android.os.PowerManager power = getSystemService(android.os.PowerManager.class);
+        if (cameraPreview != null && power.isInteractive()) cameraPreview.stop("closed");
         label.removeCallbacks(finishTapSequence); tapCount = 0;
         super.onPause();
     }

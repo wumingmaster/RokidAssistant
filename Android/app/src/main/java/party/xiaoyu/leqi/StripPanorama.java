@@ -1,8 +1,6 @@
 package party.xiaoyu.leqi;
 
 import android.graphics.Bitmap;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.util.Arrays;
 
 /** Composite horizontal sweeps without averaging details at different depths. */
@@ -181,14 +179,7 @@ final class StripPanorama {
         + Math.abs(((a >> 16) & 255) - ((b >> 16) & 255));
   }
 
-  byte[] jpeg() throws IOException {
-    Bitmap output = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
-    try {
-      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-      if (!output.compress(Bitmap.CompressFormat.JPEG, 94, bytes)) throw new IOException("全景编码失败");
-      return bytes.toByteArray();
-    } finally {
-      output.recycle();
-    }
+  Bitmap bitmap() {
+    return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
   }
 }

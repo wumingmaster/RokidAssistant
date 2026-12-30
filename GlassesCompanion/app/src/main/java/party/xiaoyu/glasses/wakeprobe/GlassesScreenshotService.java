@@ -18,7 +18,8 @@ import java.util.LinkedHashMap;
 public final class GlassesScreenshotService extends AccessibilityService {
     static final String COMMAND = "PHOTO_SCREENSHOT:";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static GlassesScreenshotService connected;
+    private static volatile GlassesScreenshotService connected;
+    static GlassesScreenshotService instance() { return connected; }
     private static String activeId;
     private static final LinkedHashMap<String, String> completed = new LinkedHashMap<>();
 
@@ -33,7 +34,7 @@ public final class GlassesScreenshotService extends AccessibilityService {
     }
 
     @Override public void onDestroy() {
-        if (connected == this) connected = null;
+        if (connected == this) { connected = null; DisplayStream.release(); }
         super.onDestroy();
     }
 

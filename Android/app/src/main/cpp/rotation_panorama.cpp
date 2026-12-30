@@ -2,6 +2,7 @@
 #include <opencv2/imgproc.hpp>
 #include "sweep_cameras.hpp"
 #include "structural_lines.hpp"
+#include "sweep_blend.hpp"
 #include <opencv2/stitching.hpp>
 #include <opencv2/stitching/detail/warpers.hpp>
 #include <opencv2/stitching/detail/blenders.hpp>
@@ -95,6 +96,9 @@ static Mat rectify(const Mat& sphere, const Mat& valid, Point origin,
         double y=focal*v[1]/std::hypot(v[0],v[2])/std::cos(angle);
         return Point2f((x-left)*scale-crop.x,(y-y0)*scale-crop.y);
     };
+    // Local straightening across the nonlinear shoulders of a wide sweep
+    // can introduce kinks in an otherwise continuous horizon.
+    if(coreAngle<45) return result;
     Mat field=structure::offsets(result,frames,project);
     // Adjust the existing inverse maps so unmodified texture is sampled only once.
     for(int y=0;y<crop.height;y++){
@@ -120,16 +124,12 @@ static Mat rectify(const Mat& sphere, const Mat& valid, Point origin,
 
 Mat compose(const std::vector<Mat>& frames, int& used) {
     if (frames.size()<3) throw std::runtime_error("too few frames");
-    auto stitcher=Stitcher::create(Stitcher::PANORAMA);
-    auto cams=sweep::solve(frames);
-    stitcher->setRegistrationResol(-1);
-    auto status=stitcher->setTransform(frames,cams);
-    if (status!=Stitcher::OK) throw std::runtime_error("camera initialization failed");
+    Mat valid=blend::usable(frames);
+    auto cams=sweep::solve(frames,valid);
     std::vector<double> focals;
     for (const auto& c:cams) focals.push_back(c.focal);
     std::sort(focals.begin(),focals.end());
-    const double work=stitcher->workScale();
-    const double focal=.5*(focals[(cams.size()-1)/2]+focals[cams.size()/2])/work;
+    const double focal=.5*(focals[(cams.size()-1)/2]+focals[cams.size()/2]);
     if (!std::isfinite(focal)||focal<frames[0].cols*.2||focal>frames[0].rows*5)
         throw std::runtime_error("unreliable focal length");
     detail::SphericalWarper warper(focal);
@@ -139,7 +139,6 @@ Mat compose(const std::vector<Mat>& frames, int& used) {
     for (size_t i=0;i<cams.size();i++) {
         const auto& cam=cams[i];
         Mat k;cam.K().convertTo(k,CV_32F);
-        for (int axis=0;axis<2;axis++) {k.at<float>(axis,axis)/=work;k.at<float>(axis,2)/=work;}
         Size sz=frames[i].size();
         Rect r=warper.warpRoi(sz,k,cam.R);
         corners.push_back(r.tl());sizes.push_back(r.size());
@@ -152,15 +151,14 @@ Mat compose(const std::vector<Mat>& frames, int& used) {
 #endif
     if (roi.width<=0 || roi.height<=0 || int64_t(roi.width)*roi.height>20000000)
         throw std::runtime_error("panorama dimensions exceed budget");
-    // High-frequency texture comes from the graph-cut seam's selected exposure.
-    // Restrict multi-band blending to a narrow spatial support near that seam.
-    stitcher->setBlender(makePtr<detail::MultiBandBlender>(false,5));
-    Mat panorama;
-    status=stitcher->composePanorama(panorama);
-    if (status!=Stitcher::OK || std::abs(roi.width-panorama.cols)>2 || std::abs(roi.height-panorama.rows)>2)
-        throw std::runtime_error("inconsistent projected bounds");
+    Mat panorama,covered;
+    blend::compose(frames,cams,warper,roi,valid,panorama,covered);
     used=int(cams.size());
-    return rectify(panorama,stitcher->resultMask().getMat(ACCESS_READ),roi.tl(),focal,
-                   .5*(headings.front()+headings.back()),52.,frames,cams);
+    // Roll off magnification earlier on wide sweeps so the ends are not
+    // stretched to the same degree as a rectilinear projection.
+    double span=roi.width/focal;
+    double core=std::clamp(52.-(span-1.55)*18.,26.,52.);
+    return rectify(panorama,covered,roi.tl(),focal,
+                   .5*(headings.front()+headings.back()),core,frames,cams);
 }
 }

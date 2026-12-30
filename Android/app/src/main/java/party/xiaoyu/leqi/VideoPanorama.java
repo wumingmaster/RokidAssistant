@@ -83,6 +83,11 @@ final class VideoPanorama {
 
   static Result make(Context context, Uri uri, boolean correctRotation, Progress progress)
       throws Exception {
+    return make(context, uri, correctRotation, false, progress);
+  }
+
+  static Result make(Context context, Uri uri, boolean correctRotation, boolean vertical, Progress progress)
+      throws Exception {
     if (!OpenCVLoader.initLocal()) throw new Exception("无法加载全景算法");
     MediaMetadataRetriever retriever = new MediaMetadataRetriever();
     ArrayList<Anchor> anchors = new ArrayList<>();
@@ -107,20 +112,23 @@ final class VideoPanorama {
         vw = vh;
         vh = q;
       }
-      boolean rotate = correctRotation && (rot == null || rot.equals("0"));
-      if (rotate) {
+      // Android already applies track orientation. Correct a sideways original separately.
+      // A clockwise quarter turn maps a rising camera path to a left-to-right sweep.
+      int degrees = (correctRotation && (rot == null || rot.equals("0")) ? -90 : 0)
+          + (vertical ? 90 : 0);
+      if (degrees != 0) {
         int q = vw;
         vw = vh;
         vh = q;
       }
-      android.util.Log.i("LeqiSweep", "rotate=" + rotate + " metadata=" + rot);
+      android.util.Log.i("LeqiSweep", "degrees=" + degrees + " vertical=" + vertical + " metadata=" + rot);
       int smallW = 640, smallH = Math.max(2, (int) Math.round(640.0 * vh / vw));
       if (smallH > 960) {
         smallW = Math.max(2, (int) Math.round(960.0 * vw / vh));
         smallH = 960;
       }
       try {
-        Result result = RotationPanorama.make(retriever, duration, vw, vh, rotate, progress);
+        Result result = RotationPanorama.make(retriever, duration, vw, vh, degrees, vertical, progress);
         android.util.Log.i(
             "LeqiSweep",
             "rotation panorama: "
@@ -140,7 +148,7 @@ final class VideoPanorama {
       for (int i = 0; i < samples; i++) {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         long ms = (long) ((i + 0.35) * duration / samples);
-        Bitmap b = frame(retriever, ms, smallW, smallH, rotate);
+        Bitmap b = frame(retriever, ms, smallW, smallH, degrees);
         if (b == null) continue;
         Frame next = new Frame(b, orb);
         b.recycle();
@@ -185,7 +193,7 @@ final class VideoPanorama {
         if (anchors.size() >= 24) break;
         if (i % 8 == 0) progress.update("正在分析视频：" + (i * 60 / samples) + "%");
       }
-      if (anchors.size() < 2) throw new Exception("未找到足够重叠的清晰画面，请使用缓慢横扫的视频");
+      if (anchors.size() < 2) throw new Exception("未找到足够重叠的清晰画面，请单向慢速扫拍");
       progress.update("正在对齐和合成 " + anchors.size() + " 帧…");
       int baseW = reference.gray.cols(), baseH = reference.gray.rows();
       double minX = Double.POSITIVE_INFINITY,
@@ -238,7 +246,7 @@ final class VideoPanorama {
       if (!Double.isFinite(minX)
           || maxX - minX < baseW * 1.05
           || bottom - top < baseH * .25
-          || maxX - minX > baseW * 10) throw new Exception("视频运动不适合拼接，请保持水平并缓慢横扫");
+          || maxX - minX > baseW * 10) throw new Exception("视频运动不适合拼接，请保持稳定并沿同一方向缓慢扫拍");
       double scale = Math.min(2.0, Math.sqrt(6000000.0 / ((maxX - minX) * (bottom - top))));
       int outW = (int) Math.ceil((maxX - minX) * scale),
           outH = (int) Math.ceil((bottom - top) * scale);
@@ -255,7 +263,7 @@ final class VideoPanorama {
           Anchor a = ordered.get(i);
           if (i != ordered.size() - 1 && a.x - previous < baseW * .32) continue;
           int w = (int) Math.round(baseW * scale), h = (int) Math.round(baseH * scale);
-          Bitmap source = frame(retriever, a.time, w, h, rotate);
+          Bitmap source = frame(retriever, a.time, w, h, degrees);
           if (source == null) throw new Exception("视频读取中断");
           try {
             pano.append(
@@ -269,7 +277,7 @@ final class VideoPanorama {
           used++;
           progress.update("正在拼接第 " + used + " 帧");
         }
-        return new Result(pano.jpeg(), used, outW, outH, firstTime, lastTime, duration);
+        return encode(pano.bitmap(), vertical, 94, used, firstTime, lastTime, duration);
       }
       Mat accum = Mat.zeros(outH, outW, CvType.CV_32FC3),
           weights = Mat.zeros(outH, outW, CvType.CV_32FC1);
@@ -278,7 +286,7 @@ final class VideoPanorama {
       try {
         for (int i = 0; i < anchors.size(); i++) {
           Anchor a = anchors.get(i);
-          Bitmap b = frame(retriever, a.time, rw, rh, rotate);
+          Bitmap b = frame(retriever, a.time, rw, rh, degrees);
           if (b == null) throw new Exception("视频读取中断");
           Mat rgba = new Mat(), rgb = new Mat();
           Utils.bitmapToMat(b, rgba);
@@ -339,14 +347,10 @@ final class VideoPanorama {
         Imgproc.cvtColor(result, rgba, Imgproc.COLOR_RGB2RGBA);
         Bitmap output = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
         Utils.matToBitmap(rgba, output);
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        if (!output.compress(Bitmap.CompressFormat.JPEG, 94, out)) throw new Exception("无法保存全景");
-        output.recycle();
         weight3.release();
         result.release();
         rgba.release();
-        return new Result(
-            out.toByteArray(), anchors.size(), outW, outH, firstTime, lastTime, duration);
+        return encode(output, vertical, 94, anchors.size(), firstTime, lastTime, duration);
       } finally {
         baseWeight.release();
         accum.release();
@@ -361,20 +365,34 @@ final class VideoPanorama {
     }
   }
 
-  static Bitmap frame(MediaMetadataRetriever reader, long ms, int w, int h, boolean rotate) {
-    Bitmap b =
-        reader.getScaledFrameAtTime(
-            ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST, rotate ? h : w, rotate ? w : h);
-    if (b == null || !rotate) return b;
-    return rotateFrame(b);
+  static Bitmap frame(MediaMetadataRetriever reader, long ms, int w, int h, int degrees) {
+    Bitmap b = reader.getScaledFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST,
+        degrees == 0 ? w : h, degrees == 0 ? h : w);
+    return b == null ? null : rotateFrame(b, degrees);
   }
 
-  static Bitmap rotateFrame(Bitmap b) {
+  static Bitmap rotateFrame(Bitmap b, int degrees) {
+    if (degrees == 0) return b;
     android.graphics.Matrix transform = new android.graphics.Matrix();
-    transform.setRotate(-90);
-    Bitmap upright = Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), transform, true);
-    b.recycle();
-    return upright;
+    transform.setRotate(degrees);
+    Bitmap rotated = Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), transform, false);
+    if (rotated != b) b.recycle();
+    return rotated;
+  }
+
+  // Restore the display axis before the only JPEG encode, including both backup stitchers.
+  static Result encode(Bitmap stitched, boolean vertical, int quality, int frames,
+      long first, long last, long duration) throws java.io.IOException {
+    Bitmap output = rotateFrame(stitched, vertical ? -90 : 0);
+    try {
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+      if (!output.compress(Bitmap.CompressFormat.JPEG, quality, bytes))
+        throw new java.io.IOException("全景编码失败");
+      return new Result(bytes.toByteArray(), frames, output.getWidth(), output.getHeight(),
+          first, last, duration);
+    } finally {
+      output.recycle();
+    }
   }
 
   private static Mat feather(int w, int h) {

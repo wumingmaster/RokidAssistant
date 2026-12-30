@@ -1,7 +1,11 @@
 package party.xiaoyu.leqi;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.ContentValues;
+import android.content.IntentFilter;
+import android.os.BatteryManager;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -34,6 +38,9 @@ public final class MainActivity extends Activity {
   private TextView status, home, panoramaStatus;
   private EditText homeToken, intervalInput, durationInput;
   private ImageView panoramaImage;
+  private boolean preparingTimelapse;
+  private int timelapseStartGeneration;
+  private RadioButton verticalSweep;
   private CheckBox rotation, panoMark, timeMark;
   private Thread panoJob;
   private int panoRun;
@@ -47,6 +54,15 @@ public final class MainActivity extends Activity {
   private ImageView preview;
   private FullscreenViewfinder fullscreen;
   private boolean connected, bluetooth, pendingRecord;
+  private DisplayRecording screen;
+  private Button screenButton;
+  private static final String SCREEN_HELP = "仅录镜片画面和眼镜麦克风，不调用摄像头。需同一 Wi-Fi 或直连网络。约每秒 2–3 帧，最长 2 分钟，离开应用自动结束。";
+  private TextView screenHelp;
+  private void screenStatus(String line) {
+    status.setText(line);
+    screenHelp.setText(line + "\n仅录镜片和眼镜麦克风，离开应用自动结束。");
+  }
+  private static final String START_SCREEN = "开始录屏（眼镜麦克风）";
   private boolean requestingMicrophone, sessionHasMicrophone;
   private volatile boolean fetching;
   private int connectAttempt;
@@ -63,8 +79,20 @@ public final class MainActivity extends Activity {
   private TextView albumStatus;
   private boolean albumActive, previewActive, hotspotVerified;
   private final android.os.Handler linkTimer = new android.os.Handler(android.os.Looper.getMainLooper());
+  private int phoneBattery = -1, glassesBattery = -1;
+  private boolean phoneCharging, glassesCharging;
+  private final BroadcastReceiver phonePower = new BroadcastReceiver() {
+    @Override public void onReceive(Context context, Intent intent) {
+      int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+      int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+      phoneBattery = scale > 0 && level >= 0 && level <= scale ? Math.round(100f * level / scale) : -1;
+      phoneCharging = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1) == BatteryManager.BATTERY_STATUS_CHARGING;
+      showConnections();
+    }
+  };
   private final Runnable refreshHotspot = new Runnable() {
     public void run() {
+      if (connected && bluetooth && link != null) link.getGlassDeviceInfo();
       if (connected && bluetooth && viewfinderLink != null && setup != null && setup.supportsAutoJoin())
         viewfinderLink.refreshHotspot();
       linkTimer.postDelayed(this, 15000);
@@ -73,7 +101,9 @@ public final class MainActivity extends Activity {
   private void showConnections() {
     boolean open = network != null && network.credentials() != null;
     if (!open || !connected || !bluetooth) hotspotVerified = false;
-    tabs.connectionState(connected && bluetooth, open, hotspotVerified);
+    if (!connected || !bluetooth) glassesBattery = -1;
+    tabs.connectionState(connected && bluetooth, open, hotspotVerified,
+        phoneBattery, phoneCharging, glassesBattery, glassesCharging);
   }
   private LinearLayout timelapseControls, panoramaControls;
   private String audioRequest = "";
@@ -158,7 +188,9 @@ public final class MainActivity extends Activity {
               public void startTransfer(ViewfinderLink.Operation operation) {
                 if (operation == ViewfinderLink.Operation.ALBUM)
                   album.start(getPreferences(0).getBoolean("album_original", false));
-                else camera.start();
+                else if (operation == ViewfinderLink.Operation.SCREENSHOT) {
+                  if (ready()) captureDisplay(false);
+                } else camera.start();
               }
             });
     addButton(
@@ -172,7 +204,7 @@ public final class MainActivity extends Activity {
           network.stop();
         });
     TextView connectionHelp = new TextView(this);
-    connectionHelp.setText("在 Rokid AI 配对后，到「拍摄」点「开启眼镜取景器」。配套 0.72 可在连接时唤醒眼镜并自动加入手机热点。");
+    connectionHelp.setText("在 Rokid AI 配对后，到「拍摄」点「开启眼镜取景器」。配套 0.71 可在连接时唤醒眼镜并自动加入手机热点。");
     connectionHelp.setPadding(0, tabs.dp(12), 0, 0);
     box.addView(connectionHelp);
     box = tabs.page(AssistantTabs.Page.CAMERA);
@@ -257,18 +289,20 @@ public final class MainActivity extends Activity {
     });
     box.addView(originalMedia);
     tabs.heading(box, "眼镜截图");
-    addButton(
-        box,
-        "眼镜截图并保存",
-        () -> {
-          if (ready()) camera.screenshot();
-        });
-    addButton(
-        box,
-        "设置眼镜截图权限",
-        () -> {
-          if (ready()) sendCommand("PHOTO_SCREENSHOT_SETUP");
-        });
+    TextView screenshotHelp = new TextView(this);
+    screenshotHelp.setText("只保存镜片上显示的内容，不调用摄像头。截图以 PNG 格式存入手机相册。");
+    box.addView(screenshotHelp);
+    addButton(box, "眼镜截图并保存", () -> {
+      if (ready() && !viewfinderLink.pendingFor(ViewfinderLink.Operation.SCREENSHOT))
+        captureDisplay(true);
+    });
+    addButton(box, "设置眼镜截图权限", this::openScreenshotSettings);
+    tabs.heading(box, "眼镜录屏");
+    screenHelp = new TextView(this);
+    screenHelp.setMinLines(2);
+    screenHelp.setText(SCREEN_HELP);
+    box.addView(screenHelp);
+    screenButton = tabs.action(box, START_SCREEN, this::toggleScreen, true);
     LinearLayout createPage = tabs.page(AssistantTabs.Page.CREATE);
     timelapseControls = tabs.disclosure(createPage, "延时摄影", "timelapse_open", state);
     box = timelapseControls;
@@ -292,10 +326,12 @@ public final class MainActivity extends Activity {
           try {
             int interval = Integer.parseInt(intervalInput.getText().toString()),
                 duration = Integer.parseInt(durationInput.getText().toString());
-            openGlasses();
-            camera.start();
-            status.setText("正在准备眼镜相机…");
-            waitForCameraAndStart(interval, duration, 0);
+            if (interval < 3 || interval > 3600 || duration < interval || duration > 86400) {
+              status.setText("间隔需为 3–3600 秒，总时长需至少一个间隔且不超过 24 小时");
+              return;
+            }
+            if (startViewfinder())
+              waitForCameraAndStart(interval, duration, 0, ++timelapseStartGeneration);
           } catch (Exception e) {
             status.setText("请输入有效的拍摄间隔和时长");
           }
@@ -319,10 +355,39 @@ public final class MainActivity extends Activity {
         box,
         "结束拍摄或导入并生成视频",
         () -> {
-          if (timelapse != null) timelapse.stop();
+          ++timelapseStartGeneration;
+          if (timelapse != null && timelapse.isActive()) timelapse.stop();
+          else if (preparingTimelapse) {
+            viewfinderLink.cancel();
+            camera.stop();
+            status.setText("已取消延时摄影");
+          }
+          preparingTimelapse = false;
         });
     panoramaControls = tabs.disclosure(createPage, "视频全景", "panorama_open", state);
     box = panoramaControls;
+    RadioGroup sweep = new RadioGroup(this);
+    sweep.setOrientation(RadioGroup.HORIZONTAL);
+    RadioButton horizontal = new RadioButton(this);
+    horizontal.setText("左右横扫");
+    verticalSweep = new RadioButton(this);
+    verticalSweep.setText("从下往上");
+    sweep.addView(horizontal);
+    sweep.addView(verticalSweep);
+    box.addView(sweep);
+    boolean vertical = getPreferences(MODE_PRIVATE).getBoolean("pano_vertical", false);
+    (vertical ? verticalSweep : horizontal).setChecked(true);
+    TextView sweepHelp = new TextView(this);
+    String up = "站在原地，从底部慢慢抬头扫到顶部。起止各停一秒，不用扫回来。";
+    String across = "站在原地，向左或向右缓慢横扫。起止各停一秒。";
+    sweepHelp.setText(vertical ? up : across);
+    sweepHelp.setTextSize(14);
+    box.addView(sweepHelp);
+    sweep.setOnCheckedChangeListener((group, id) -> {
+      boolean on = id == verticalSweep.getId();
+      getPreferences(MODE_PRIVATE).edit().putBoolean("pano_vertical", on).apply();
+      sweepHelp.setText(on ? up : across);
+    });
     rotation = new CheckBox(this);
     rotation.setText("眼镜原片向左旋转 90°（画面横躺时开启）");
     rotation.setChecked(getPreferences(MODE_PRIVATE).getBoolean("pano_rotate", false));
@@ -339,7 +404,7 @@ public final class MainActivity extends Activity {
           startActivityForResult(pick, 713);
         });
     panoramaStatus = new TextView(this);
-    panoramaStatus.setText("选择眼镜慢速横扫的视频，应用会自动挑帧、配准并合成。");
+    panoramaStatus.setText("按拍摄方向选好模式，再选择视频，合成一张全景照片。");
     panoramaStatus.setTextSize(14);
     box.addView(panoramaStatus);
     panoramaImage = new ImageView(this);
@@ -596,8 +661,9 @@ public final class MainActivity extends Activity {
       return false;
     }
     if (camera.isRunning() || viewfinderLink.pendingFor(ViewfinderLink.Operation.CAMERA)) return true;
-    if (viewfinderLink.pendingFor(ViewfinderLink.Operation.ALBUM)) {
-      status.setText("正在为相册联网，请稍后再试");
+    if (viewfinderLink.pendingFor(ViewfinderLink.Operation.ALBUM)
+        || viewfinderLink.pendingFor(ViewfinderLink.Operation.SCREENSHOT)) {
+      status.setText("正在为相册或截图联网，请稍后再试");
       return false;
     }
     preview.setImageDrawable(null);
@@ -642,18 +708,23 @@ public final class MainActivity extends Activity {
     tabs.action(box, label, action, false);
   }
 
-  private void waitForCameraAndStart(int interval, int duration, int attempts) {
+  private void waitForCameraAndStart(int interval, int duration, int attempts, int generation) {
+    if (generation != timelapseStartGeneration) return;
+    preparingTimelapse = false;
     if (camera != null && camera.isPreviewReady()) {
       if (timelapse != null) timelapse.start(interval, duration, timeMark.isChecked());
       return;
     }
-    if (attempts >= 60) {
+    boolean connecting = viewfinderLink.pendingFor(ViewfinderLink.Operation.CAMERA);
+    if (!connecting && !camera.isRunning()) return;
+    if (!connecting && attempts >= 60) {
       camera.stop();
       status.setText("眼镜相机启动超时，请确认眼镜端授权后重试");
       return;
     }
-    new android.os.Handler(getMainLooper())
-        .postDelayed(() -> waitForCameraAndStart(interval, duration, attempts + 1), 500);
+    preparingTimelapse = true;
+    linkTimer.postDelayed(
+        () -> waitForCameraAndStart(interval, duration, connecting ? 0 : attempts + 1, generation), 500);
   }
 
   private void cancelPanorama() {
@@ -668,6 +739,7 @@ public final class MainActivity extends Activity {
     cancelPanorama();
     int run = panoRun;
     boolean rotate = rotation.isChecked();
+    boolean vertical = verticalSweep.isChecked();
     panoramaJpeg = null;
     panoramaImage.setImageDrawable(null);
     panoramaImage.setVisibility(android.view.View.GONE);
@@ -683,6 +755,7 @@ public final class MainActivity extends Activity {
                           this,
                           uri,
                           rotate,
+                          vertical,
                           text ->
                               ui(
                                   () -> {
@@ -692,7 +765,7 @@ public final class MainActivity extends Activity {
                   throw e;
                 } catch (Exception e) {
                   if (Thread.currentThread().isInterrupted()) return;
-                  result = PanoramaExport.bestFrame(this, uri, rotate);
+                  result = PanoramaExport.bestFrame(this, uri, rotate, vertical);
                 }
                 final VideoPanorama.Result done = result;
                 ui(
@@ -700,11 +773,13 @@ public final class MainActivity extends Activity {
                       if (run != panoRun) return;
                       panoJob = null;
                       panoramaJpeg = done.jpeg;
+                      panoramaImage.getLayoutParams().height = tabs.dp(vertical ? 340 : 150);
                       panoramaImage.setVisibility(android.view.View.VISIBLE);
                       panoramaImage.setImageBitmap(
                           BitmapFactory.decodeByteArray(done.jpeg, 0, done.jpeg.length));
                       panoramaStatus.setText(
-                          (done.frames == 1 ? "未能拼接，已选出清晰宽幅单帧" : "全景已合成 · " + done.frames + " 帧")
+                          (done.frames == 1 ? "未能拼接，仅选出清晰单帧"
+                              : (vertical ? "竖向全景" : "横向全景") + "已合成 · " + done.frames + " 帧")
                               + " · "
                               + done.width
                               + " × "
@@ -726,10 +801,11 @@ public final class MainActivity extends Activity {
   }
 
   private void authorize() {
-    authorize(false);
+    authorize(getPreferences(0).getBoolean("rokid_mic_scope",false));
   }
 
   private void authorize(boolean microphone) {
+    if (screen != null) { status.setText("请先结束录屏"); return; }
     if (!AuthorizationHelper.INSTANCE.isRequiredRokidAppInstalled(this)) {
       pendingRecord = false;
       status.setText("请先安装 Rokid AI");
@@ -771,14 +847,18 @@ public final class MainActivity extends Activity {
     if (!(result instanceof AuthResult.AuthSuccess)) {
       pendingRecord = false;
       pendingAction = null;
-      getPreferences(0).edit().remove("rokid_authorized").apply();
+      getPreferences(0).edit().remove("rokid_authorized").remove("rokid_mic_scope").apply();
       sessionHasMicrophone = false;
       status.setText("授权未完成");
       return;
     }
     String token = ((AuthResult.AuthSuccess) result).getToken();
-    getPreferences(0).edit().putBoolean("rokid_authorized", true).apply();
-    sessionHasMicrophone = requestingMicrophone;
+    getPreferences(0).edit().putBoolean("rokid_authorized", true)
+        .putBoolean("rokid_mic_scope",requestingMicrophone).apply();
+    sessionHasMicrophone = requestingMicrophone || AuthorizationHelper.INSTANCE.hasGlassPermission(
+        com.rokid.sprite.aiapp.externalapp.auth.GlassPermission.MICROPHONE);
+    if (requestingMicrophone && !pendingRecord)
+      screenStatus("麦克风已授权，连接完成后可点开始录屏");
     connect(token);
   }
 
@@ -822,7 +902,11 @@ public final class MainActivity extends Activity {
           public void onGlassDeviceInfo(com.rokid.cxr.link.utils.GlassInfo info) {
             ui(
                 () -> {
-                  if (attempt == connectAttempt && info != null && info.deviceName != null) {
+                  if (attempt != connectAttempt || info == null || !connected || !bluetooth) return;
+                  glassesBattery = info.batteryLevel >= 0 && info.batteryLevel <= 100 ? info.batteryLevel : -1;
+                  glassesCharging = info.ischarging;
+                  showConnections();
+                  if (info.deviceName != null && !info.deviceName.equals(deviceName)) {
                     deviceName = info.deviceName;
                     camera.selectDevice(
                         deviceName,
@@ -901,6 +985,8 @@ public final class MainActivity extends Activity {
                 else if (msg.startsWith("MEDIA_ALBUM_ERROR:")) album.event(msg);
                 else if (msg.startsWith("TIMELAPSE_")) ui(() -> timelapse.event(msg));
                 else if (msg.startsWith("AUDIO_BT_")) ui(() -> audioEvent(msg));
+                else if (msg.startsWith("LEQI_DISPLAY_ERROR:"))
+                  ui(() -> { if (session == link && screen != null) screen.failure(msg); });
                 else camera.event(msg);
               }
             }
@@ -932,6 +1018,8 @@ public final class MainActivity extends Activity {
           }
 
           public void ready() {
+            if (sessionHasMicrophone && screen == null)
+              screenHelp.setText(SCREEN_HELP);
             if (pendingRecord) {
               pendingRecord = false;
               recorder.start(session);
@@ -954,20 +1042,108 @@ public final class MainActivity extends Activity {
         setup = newSetup(link);
       }
       if (viewfinderLink != null) viewfinderLink.cancel();
+      if (screen != null) screen.stop();
       if (recorder != null) recorder.stop();
       if (timelapse != null) timelapse.disconnect();
       status.setText("等待眼镜连接…");
     }
   }
 
+  private void toggleScreen() {
+    if (screen != null) {
+      screenButton.setEnabled(false);
+      screen.stop();
+      screenStatus("正在结束录屏…");
+      return;
+    }
+    if (!connected || !bluetooth) {
+      screenStatus("请授权并连接眼镜，然后再次点开始录屏");
+      authorize(true);
+      return;
+    }
+    if (!ready()) {screenStatus("请等待眼镜配套连接完成"); return;}
+    if (!setup.supportsRecording()) {
+      screenStatus("请在设备页重新连接，升级眼镜配套到 0.73");
+      return;
+    }
+    if (recorder.isRecording() || camera.isRunning() || camera.busy() || albumActive
+        || sdkPhotoPending || oneShotActive || preparingTimelapse || timelapse.isActive()
+        || viewfinderLink.pendingFor(ViewfinderLink.Operation.ALBUM)
+        || viewfinderLink.pendingFor(ViewfinderLink.Operation.CAMERA)
+        || viewfinderLink.pendingFor(ViewfinderLink.Operation.SCREENSHOT)) {
+      screenStatus("请先结束录音、拍摄或传输");
+      return;
+    }
+    if (!sessionHasMicrophone) {
+      screenStatus("授权眼镜麦克风后，请再次点开始录屏");
+      authorize(true);
+      return;
+    }
+    String ip;
+    try {ip = network.address();}
+    catch (Exception e) {screenStatus("请连接同一 Wi-Fi 或建立手机直连网络"); return;}
+    screen = new DisplayRecording(this,link,ip,new DisplayRecording.Host() {
+      public boolean send(String cmd) { return sendCommand(cmd); }
+      public void status(String text, boolean finished) {
+        ui(() -> {
+          if (isDestroyed()) return;
+          if (finished) {
+            screen=null;
+            screenButton.setEnabled(true);
+            screenButton.setKeepScreenOn(false);
+            screenButton.setText(START_SCREEN);
+          }
+          screenStatus(text);
+        });
+      }
+    });
+    screenStatus("正在连接眼镜屏幕…");
+    screenButton.setKeepScreenOn(true);
+    screenButton.setText("停止录屏并保存");
+    screen.start();
+  }
+
   private boolean ready() {
+    if (screen != null) {status.setText("请先结束眼镜录屏"); return false;}
     if (setup != null && setup.ready() && connected && bluetooth) return true;
     status.setText("请在「设备」页连接并设置眼镜");
     return false;
   }
 
+  private void captureDisplay(boolean allowNetworkRecovery) {
+    if (oneShotActive || sdkPhotoPending || timelapse.isActive() || camera.busy()
+        || viewfinderLink.pendingFor(ViewfinderLink.Operation.CAMERA)
+        || viewfinderLink.pendingFor(ViewfinderLink.Operation.ALBUM)) {
+      status.setText("请等待当前拍摄或传输完成");
+      return;
+    }
+    // Screenshot requests go to the background service. Opening the companion
+    // here could replace the exact screen the user is trying to save.
+    CXRLink session = link;
+    camera.screenshot(allowNetworkRecovery && setup.supportsAutoJoin() && !camera.isRunning()
+        ? () -> {
+          if (isDestroyed() || isFinishing() || !hasWindowFocus() || session != link || !ready()
+              || camera.busy() || camera.isRunning() || albumActive || timelapse.isActive()) return;
+          viewfinderLink.start(ViewfinderLink.Operation.SCREENSHOT);
+        } : null);
+  }
+
+  private void openScreenshotSettings() {
+    if (!ready()) return;
+    status.setText("请在眼镜上选择「打开设置」，开启「乐奇助手截图」后回到要截取的画面");
+    // SETUP is handled by the companion Activity, unlike the capture command.
+    CXRLink session = link;
+    openGlasses();
+    linkTimer.postDelayed(() -> {
+      if (!isDestroyed() && !isFinishing() && session == link && hasWindowFocus()
+          && !sendCommand("PHOTO_SCREENSHOT_SETUP"))
+        status.setText("未能打开截图设置，请检查眼镜连接");
+    }, 1200);
+  }
+
   private void requestAlbumSync() {
-    if (albumActive) return;
+    if (screen != null) {status.setText("请先结束眼镜录屏"); return;}
+    if (albumActive || viewfinderLink.pendingFor(ViewfinderLink.Operation.SCREENSHOT)) return;
     albumStatus.setVisibility(android.view.View.GONE);
     if (setup == null || !setup.ready() || !connected || !bluetooth) {
       pendingAction = "album";
@@ -1311,18 +1487,25 @@ public final class MainActivity extends Activity {
   protected void onStart() {
     super.onStart();
     health.foreground();
+    registerReceiver(phonePower, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
     linkTimer.post(refreshHotspot);
     appUpdate.check();
   }
 
   @Override
   protected void onStop() {
+    if (!network.waitingForPermission()) {
+      ++timelapseStartGeneration;
+      preparingTimelapse = false;
+    }
     WatchSync.attach(health,false);
     health.stop();
+    unregisterReceiver(phonePower);
     linkTimer.removeCallbacks(refreshHotspot);
     super.onStop();
     if (fullscreen != null) fullscreen.dismiss();
     if (viewfinderLink != null && !network.waitingForPermission()) viewfinderLink.cancel();
+    if (screen != null) screen.stop();
     if (recorder != null) recorder.stop();
     if (timelapse != null && timelapse.isActive()) timelapse.background();
     else if (camera != null && !oneShotActive) {

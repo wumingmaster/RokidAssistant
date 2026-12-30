@@ -101,7 +101,7 @@ final class TimelapseVideoEncoder implements AutoCloseable {
           height - size * .06f,
           p);
     }
-    int input = codec.dequeueInputBuffer(10000);
+    int input = codec.dequeueInputBuffer(250000);
     if (input < 0) {
       frame.recycle();
       throw new IllegalStateException("视频编码器等待超时");
@@ -153,7 +153,9 @@ final class TimelapseVideoEncoder implements AutoCloseable {
 
   private void drain(boolean eos) throws Exception {
     MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+    long deadline = android.os.SystemClock.elapsedRealtime()+5000;
     for (; ; ) {
+      if (android.os.SystemClock.elapsedRealtime()>deadline) throw new IllegalStateException("视频编码超时");
       int out = codec.dequeueOutputBuffer(info, eos ? 10000 : 0);
       if (out == MediaCodec.INFO_TRY_AGAIN_LATER) {
         if (!eos) return;
@@ -184,7 +186,7 @@ final class TimelapseVideoEncoder implements AutoCloseable {
   void finish() throws Exception {
     if (finished) return;
     if (codec == null || frames == 0) throw new IllegalStateException("没有拍到可用画面");
-    int input = codec.dequeueInputBuffer(10000);
+    int input = codec.dequeueInputBuffer(250000);
     if (input < 0) throw new IllegalStateException("视频编码器等待超时");
     codec.queueInputBuffer(
         input, 0, 0, frames * 1000000L / 24, MediaCodec.BUFFER_FLAG_END_OF_STREAM);

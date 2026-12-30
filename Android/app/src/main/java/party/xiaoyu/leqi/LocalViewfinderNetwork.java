@@ -87,6 +87,16 @@ final class LocalViewfinderNetwork {
   }
 
   void startForPreview(Ready callback) {
+    if (reservation != null) {
+      try {
+        address();
+      } catch (IllegalStateException | SocketException unavailable) {
+        // Some phones remove the SoftAP interface without delivering onStopped.
+        // Discard its stale lease before asking Android to start a new network.
+        android.util.Log.i("RokidViewfinder", "recreating hotspot without a local address");
+        stop();
+      }
+    }
     waiting = callback;
     start();
   }

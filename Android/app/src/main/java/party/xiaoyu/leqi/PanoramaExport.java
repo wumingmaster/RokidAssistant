@@ -32,7 +32,7 @@ final class PanoramaExport {
     }
   }
 
-  static VideoPanorama.Result bestFrame(Context c, Uri uri, boolean rotate) throws Exception {
+  static VideoPanorama.Result bestFrame(Context c, Uri uri, boolean rotate, boolean vertical) throws Exception {
     try (MediaMetadataRetriever reader = new MediaMetadataRetriever()) {
       reader.setDataSource(c, uri);
       long duration =
@@ -87,8 +87,13 @@ final class PanoramaExport {
       if (bestTime < 0) throw new IOException("没有可用画面");
       Bitmap source = reader.getFrameAtTime(bestTime, MediaMetadataRetriever.OPTION_CLOSEST);
       if (source == null) throw new IOException("无法读取原图");
-      if (rotate && source.getHeight() > source.getWidth())
-        source = VideoPanorama.rotateFrame(source);
+      if (rotate && angle == 0)
+        source = VideoPanorama.rotateFrame(source, -90);
+      if (vertical) {
+        int width = source.getWidth(), height = source.getHeight();
+        return new VideoPanorama.Result(jpeg(source), 1, width, height,
+            bestTime / 1000, bestTime / 1000, duration / 1000);
+      }
       int height = Math.min(source.getHeight(), Math.max(1, source.getWidth() * 9 / 16));
       Bitmap cropped =
           Bitmap.createBitmap(

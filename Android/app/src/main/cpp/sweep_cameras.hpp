@@ -83,17 +83,18 @@ static Fit fit(const Link& link,Point2d c,double f) {
     return {r,cost/a.size()};
 }
 
-static std::vector<detail::CameraParams> solve(const std::vector<Mat>& images) {
+static std::vector<detail::CameraParams> solve(const std::vector<Mat>& images,const Mat& valid) {
     int n=int(images.size());
     double scale=std::min(1.,800./std::max(images[0].cols,images[0].rows));
     Size sz(cvRound(images[0].cols*scale),cvRound(images[0].rows*scale));
+    Mat mask; resize(valid,mask,sz,0,0,INTER_NEAREST);
     auto detector=SIFT::create(1350);
     std::vector<Features> features(n);
     for (int i=0;i<n;i++) {
         Mat gray;
         resize(images[i],gray,sz,0,0,INTER_AREA);
         cvtColor(gray,gray,COLOR_BGR2GRAY);
-        detector->detectAndCompute(gray,noArray(),features[i].keys,features[i].descriptors);
+        detector->detectAndCompute(gray,mask,features[i].keys,features[i].descriptors);
     }
     std::vector<Link> edges;
     for (int a=0;a<n;a++) for (int b=a+1;b<std::min(n,a+5);b++) {

@@ -20,6 +20,7 @@ final class GlassesRecorder implements IAudioStreamCbk {
  private final Activity activity;private final Host host;private final Handler handler=new Handler(Looper.getMainLooper());private CXRLink link;private OutputStream stream;private File cache;private long bytes;private boolean recording;private Uri last;private MediaPlayer player;
  private final Runnable limit=()->stop();
  GlassesRecorder(Activity a,Host h){activity=a;host=h;String uri=a.getPreferences(Activity.MODE_PRIVATE).getString("last_audio_uri",null);if(uri!=null)last=Uri.parse(uri);}
+ synchronized boolean isRecording(){return recording;}
  synchronized void start(CXRLink l){if(recording){host.show("正在录音");return;}try{cache=File.createTempFile("leqi-record-",".pcm",activity.getCacheDir());stream=new BufferedOutputStream(new FileOutputStream(cache));bytes=0;link=l;l.setCXRAudioCbk(this);recording=true;if(!l.startAudioStream(1))throw new IOException("眼镜未接受录音请求，请确认麦克风授权");handler.postDelayed(limit,300000);host.show("正在录音，最长 5 分钟");}catch(Exception e){recording=false;closeTemp();host.show(e.getMessage()==null?"录音启动失败":e.getMessage());}}
  @Override public synchronized void onAudioReceived(byte[] data,int offset,int length){if(!recording||data==null||offset<0||length<=0||offset>data.length-length)return;try{stream.write(data,offset,length);bytes+=length;}catch(IOException e){activity.runOnUiThread(()->{stop();host.show("录音写入失败");});}}
  @Override public void onAudioError(int code,String message){activity.runOnUiThread(()->{stop();host.show("眼镜录音出错（"+code+"）");});}

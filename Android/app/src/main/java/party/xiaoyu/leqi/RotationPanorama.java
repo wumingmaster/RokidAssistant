@@ -2,7 +2,6 @@ package party.xiaoyu.leqi;
 
 import android.graphics.Bitmap;
 import android.media.MediaMetadataRetriever;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import org.opencv.android.Utils;
@@ -21,10 +20,12 @@ final class RotationPanorama {
       long duration,
       int width,
       int height,
-      boolean rotate,
+      int degrees,
+      boolean vertical,
       VideoPanorama.Progress progress)
       throws IOException, InterruptedException {
-    int sampleCount = (int) Math.max(4, Math.min(20, Math.round(duration / 1250.)));
+    // Keep more overlap in short sweeps without raising the long-video memory cap.
+    int sampleCount = (int) Math.max(7, Math.min(20, Math.round(duration / 730.)));
     int timelineCount =
         (int) Math.max(sampleCount, Math.min(240, Math.round(duration / 1000.) + 1));
     double scale = Math.min(1., 1280. / Math.max(width, height));
@@ -48,8 +49,8 @@ final class RotationPanorama {
                 ? Math.round(duration * index / (double) total)
                 : Math.round(fraction * (duration - 1));
         Bitmap b = useIndex ? reader.getFrameAtIndex(index) : null;
-        if (b != null && rotate) b = VideoPanorama.rotateFrame(b);
-        if (b == null) b = VideoPanorama.frame(reader, time, w, h, rotate);
+        if (b != null) b = VideoPanorama.rotateFrame(b, degrees);
+        if (b == null) b = VideoPanorama.frame(reader, time, w, h, degrees);
         if (b == null) throw new IllegalArgumentException("无法解码扫拍帧");
         try {
           Utils.bitmapToMat(b, rgba);
@@ -65,19 +66,12 @@ final class RotationPanorama {
       }
       long[] ptrs = new long[frames.size()];
       for (int i = 0; i < ptrs.length; i++) ptrs[i] = frames.get(i).getNativeObjAddr();
-      progress.update("正在估计整段相机旋转并对齐接缝…");
+      progress.update("正在对齐画面、选择接缝并融合…");
       int used = compose(ptrs, output.getNativeObjAddr());
       Imgproc.cvtColor(output, rgba, Imgproc.COLOR_BGR2RGBA);
       Bitmap b = Bitmap.createBitmap(output.cols(), output.rows(), Bitmap.Config.ARGB_8888);
-      try {
-        Utils.matToBitmap(rgba, b);
-        ByteArrayOutputStream data = new ByteArrayOutputStream();
-        if (!b.compress(Bitmap.CompressFormat.JPEG, 95, data)) throw new IOException("全景编码失败");
-        return new VideoPanorama.Result(
-            data.toByteArray(), used, b.getWidth(), b.getHeight(), first, last, duration);
-      } finally {
-        b.recycle();
-      }
+      Utils.matToBitmap(rgba, b);
+      return VideoPanorama.encode(b, vertical, 95, used, first, last, duration);
     } finally {
       for (Mat f : frames) f.release();
       output.release();

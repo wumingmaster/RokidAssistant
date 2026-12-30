@@ -55,7 +55,7 @@ final class AssistantTabs extends LinearLayout {
     connections.setTextColor(MUTED);
     connections.setPadding(dp(12), dp(3), dp(14), dp(2));
     addView(connections, new LayoutParams(-1, -2));
-    connectionState(false, false, false);
+    connectionState(false, false, false, -1, false, -1, false);
     update = new Button(activity, null, android.R.attr.borderlessButtonStyle);
     update.setTextColor(GREEN);
     update.setMinHeight(dp(48));
@@ -116,9 +116,13 @@ final class AssistantTabs extends LinearLayout {
     }
   }
 
-  void connectionState(boolean glasses, boolean hotspot, boolean verified) {
+  void connectionState(boolean glasses, boolean hotspot, boolean verified, int phoneLevel,
+      boolean phoneCharging, int glassesLevel, boolean glassesCharging) {
     String network = !hotspot ? "热点未开启" : verified ? "热点已连接" : "热点已开启";
-    connections.setText((glasses ? "眼镜已连接" : "眼镜未连接") + "  ·  " + network);
+    String phone = "手机 " + (phoneLevel < 0 ? "—" : phoneLevel + "%") + (phoneCharging ? " 充电中" : "");
+    String device = glasses ? (glassesLevel < 0 ? "眼镜已连接" : "眼镜 " + glassesLevel + "%"
+        + (glassesCharging ? " 充电中" : "")) : "眼镜未连接";
+    connections.setText(phone + "  ·  " + device + "  ·  " + network);
   }
 
   int dp(float n) {

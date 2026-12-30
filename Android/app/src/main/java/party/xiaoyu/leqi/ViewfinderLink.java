@@ -12,7 +12,7 @@ import party.xiaoyu.leqi.media.ViewfinderRoute;
 
 /** Proves the glasses can reach this phone before asking the requested transfer to start. */
 final class ViewfinderLink {
-  enum Operation { CAMERA, ALBUM }
+  enum Operation { CAMERA, ALBUM, SCREENSHOT }
 
   interface Host {
     boolean send(String command);
@@ -92,9 +92,11 @@ final class ViewfinderLink {
     io.execute(
         () -> {
           boolean reachable = false;
+          boolean listening = false;
           try {
             String address = waitForAddress(run, hotspot != null);
             try (ServerSocket server = new ServerSocket(0, 2, InetAddress.getByName(address))) {
+              listening = true;
               server.setSoTimeout(650);
               android.util.Log.i(
                   "RokidViewfinder",
@@ -137,6 +139,7 @@ final class ViewfinderLink {
                     + failure.getClass().getSimpleName());
           }
           final boolean success = reachable;
+          final boolean localEndpointReady = listening;
           main.post(
               () -> {
                 if (run != generation) return;
@@ -161,7 +164,8 @@ final class ViewfinderLink {
                       });
                 } else {
                   // Keep the phone hotspot available for manual connection.
-                  String message = failureMessage();
+                  String message = localEndpointReady ? failureMessage()
+                      : "手机直连热点没有可用的本地地址，请在「设备」页重建热点。";
                   cancel();
                   host.status(message);
                 }

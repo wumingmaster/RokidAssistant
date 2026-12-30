@@ -32,7 +32,7 @@ final class GlassesTimelapse {
   private final ArrayList<Long> shots = new ArrayList<>();
   private JSONArray imported = new JSONArray();
   private Phase phase = Phase.IDLE;
-  private boolean stopping, finishImport, waiting, closed, cleaning;
+  private boolean interrupted, stopping, finishImport, waiting, closed, cleaning;
   private int requested, missed, interval, duration, index;
   private long deadline;
   private String device = "", mark = "", deleteId = "";
@@ -72,7 +72,7 @@ final class GlassesTimelapse {
     shots.clear();
     imported = new JSONArray();
     index = requested = missed = 0;
-    stopping = finishImport = waiting = false;
+    interrupted = stopping = finishImport = waiting = false;
     device = "";
     mark = id();
     host.send("PHOTO_TIMELAPSE_MARK:" + mark);
@@ -90,7 +90,8 @@ final class GlassesTimelapse {
         public void run() {
           if (phase != Phase.SHOOTING || stopping) return;
           long now = SystemClock.uptimeMillis();
-          if (now >= deadline) {
+          if (!camera.isRunning()) interrupted = true;
+          if (interrupted || now >= deadline) {
             stop();
             return;
           }
@@ -190,7 +191,7 @@ final class GlassesTimelapse {
                       activity, in, "乐奇延时摄影-" + System.currentTimeMillis() + ".mp4", "video/mp4");
             }
             String summary =
-                "间隔 "
+                (interrupted ? "取景中断，已保留已拍部分。 " : "") + "间隔 "
                     + interval
                     + " 秒 · 计划 "
                     + duration

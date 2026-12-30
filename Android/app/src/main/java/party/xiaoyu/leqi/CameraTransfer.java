@@ -283,9 +283,10 @@ final class CameraTransfer {
     String request = transferId;
     if (request != null && message.startsWith("PARALLEL_PHOTO_ERROR:" + request + ":")) {
       String reason = message.substring(message.lastIndexOf(':') + 1);
+      transferFailed = reason.equals("transfer");
       failure =
           reason.equals("screenshot_permission")
-              ? "请先在眼镜开启乐奇助手截图权限"
+              ? "请点「设置眼镜截图权限」，在眼镜上开启「乐奇助手截图」后重试"
               : reason.equals("secure_window")
                   ? "当前画面受系统保护"
                   : reason.equals("permission") ? "请在眼镜上授权照片访问" : "眼镜未能传输图片：" + reason;
@@ -324,8 +325,16 @@ final class CameraTransfer {
             });
       } catch (NumberFormatException ignored) {
       }
-    } else if (sid != null && message.startsWith("CAMERA_LIVE_ISSUE:" + sid + ":"))
-      host.status("眼镜相机不可用：" + message.substring(message.lastIndexOf(':') + 1));
+    } else if (sid != null && message.startsWith("CAMERA_LIVE_ISSUE:" + sid + ":")) {
+      String reason = message.substring(message.lastIndexOf(':') + 1);
+      switch (reason) {
+        case "closed": host.status("眼镜已结束取景"); break;
+        case "network": host.status("取景网络已断开，请重新开启取景"); break;
+        case "permission": host.status("请在眼镜配套中允许使用相机"); break;
+        case "foreground": host.status("请打开眼镜配套后重试"); break;
+        default: host.status("眼镜相机不可用：" + reason);
+      }
+    }
   }
 
   enum Mode {
@@ -336,6 +345,7 @@ final class CameraTransfer {
 
   private volatile String device = "";
   private volatile String failure;
+  private volatile boolean transferFailed;
 
   synchronized void selectDevice(String name, long cursor) {
     if (!name.equals(device)) {
@@ -348,8 +358,26 @@ final class CameraTransfer {
     return running;
   }
 
-  void screenshot() {
-    receive(0, 0, Mode.SCREENSHOT);
+  void screenshot(Runnable recoverNetwork) {
+    receive(0, 0, Mode.SCREENSHOT, null, recoverNetwork);
+  }
+
+  // Accept only a decoded display PNG. Re-encode the pixels so no source
+  // metadata (including camera or location tags) reaches MediaStore.
+  private static byte[] displayPng(byte[] bytes, BitmapFactory.Options bounds) throws IOException {
+    if (!"image/png".equals(bounds.outMimeType)
+        || (long) bounds.outWidth * bounds.outHeight > 4096L * 2160)
+      throw new IOException("收到的不是有效的眼镜截屏，未保存");
+    Bitmap screen = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+    if (screen == null) throw new IOException("眼镜截屏解码失败，未保存");
+    try {
+      ByteArrayOutputStream encoded = new ByteArrayOutputStream();
+      if (!screen.compress(Bitmap.CompressFormat.PNG, 100, encoded))
+        throw new IOException("眼镜截屏编码失败，未保存");
+      return encoded.toByteArray();
+    } finally {
+      screen.recycle();
+    }
   }
 
   void syncAlbum(long after) {
@@ -361,15 +389,23 @@ final class CameraTransfer {
     receive(after, through, mode, null);
   }
 
-  private synchronized void receive(long after, long through, Mode mode, PhotoCallback callback) {
+  private void receive(long after, long through, Mode mode, PhotoCallback callback) {
+    receive(after, through, mode, callback, null);
+  }
+
+  private synchronized void receive(long after, long through, Mode mode, PhotoCallback callback,
+      Runnable recoverNetwork) {
     if (receiving) {
       if (callback != null) callback.onError("照片传输忙");
       else host.status("上一张照片仍在传输");
       return;
     }
     boolean latest = mode == Mode.RECENT, album = mode == Mode.ALBUM;
+    boolean screen = mode == Mode.SCREENSHOT;
+    if (screen) host.status("正在截取眼镜屏幕…");
     String sourceDevice = device;
     failure = null;
+    transferFailed = false;
     receiving = true;
     new Thread(
             () -> {
@@ -381,11 +417,18 @@ final class CameraTransfer {
               boolean next = false;
               byte[] received = null;
               String error = null;
+              boolean noAddress = false, reconnect = false;
               try {
-                String ip = host.address();
+                String ip;
+                try {
+                  ip = host.address();
+                } catch (IllegalStateException | SocketException unavailable) {
+                  noAddress = true;
+                  throw unavailable;
+                }
                 try (ServerSocket server = new ServerSocket(0)) {
                   transferServer = server;
-                  server.setSoTimeout(30000);
+                  server.setSoTimeout(screen ? 12000 : 30000);
                   String encoded =
                       Base64.encodeToString(
                           k, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
@@ -410,7 +453,8 @@ final class CameraTransfer {
                           + System.currentTimeMillis()
                           + (album || latest ? ":" + after : "")
                           + (latest ? ":" + through : "");
-                  if (!host.send(cmd)) throw new IOException("照片同步请求未发出");
+                  if (!host.send(cmd))
+                    throw new IOException(screen ? "截屏请求未发出，请检查蓝牙连接" : "照片同步请求未发出");
                   byte[][] chunks = new byte[parts][];
                   int total = -1;
                   for (int j = 0; j < parts; j++) {
@@ -469,10 +513,15 @@ final class CameraTransfer {
                   opt.inJustDecodeBounds = true;
                   BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length, opt);
                   if (opt.outWidth <= 0 || opt.outHeight <= 0) throw new IOException("照片格式无效");
-                  if (callback != null) {
+                  if (screen) {
+                    host.status("正在保存眼镜截图…");
+                    if (!host.saveScreenshot(displayPng(image, opt)))
+                      throw new IOException("截图保存失败，请检查手机存储空间");
+                    host.status("眼镜截图已保存至手机相册（" + opt.outWidth + " × " + opt.outHeight + "）");
+                  } else if (callback != null) {
                     received = jpeg;
                   } else {
-                    if (!(mode == Mode.SCREENSHOT ? host.saveScreenshot(jpeg) : host.save(jpeg)))
+                    if (!host.save(jpeg))
                       throw new IOException("保存手机相册失败");
                     host.status("原片已保存至手机相册（" + opt.outWidth + " × " + opt.outHeight + "）");
                   }
@@ -483,7 +532,12 @@ final class CameraTransfer {
                   }
                 }
               } catch (Exception e) {
-                error =
+                if (screen && (noAddress || transferFailed)) {
+                  reconnect = recoverNetwork != null;
+                  error = "截图未传回，请检查眼镜和手机是否在同一 Wi-Fi 或直连热点";
+                } else if (screen && failure == null && e instanceof SocketTimeoutException) {
+                  error = "截屏超时，请确认眼镜已连接并开启「乐奇助手截图」";
+                } else error =
                     failure != null
                         ? failure
                         : albumEmpty
@@ -504,6 +558,7 @@ final class CameraTransfer {
               if (error != null) {
                 if (callback != null) callback.onError(error);
                 else host.status(error);
+                if (reconnect) timer.post(recoverNetwork);
               } else if (callback != null) {
                 callback.onPhoto(received);
               } else if (next && sourceDevice.equals(device))
