@@ -48,6 +48,33 @@ public class CoreSmoke {
     check(weights[0]>0 && weights[0]<0.1 && weights[32+24*64]==1, "blend");
   }
 
+  static void displayFrames() throws Exception {
+    Bitmap b = Bitmap.createBitmap(480,380,Bitmap.Config.ARGB_8888);
+    ByteArrayOutputStream png = new ByteArrayOutputStream();
+    try {
+      b.eraseColor(Color.BLACK);
+      b.compress(Bitmap.CompressFormat.PNG,100,png);
+      byte[] blank = png.toByteArray();
+      check(!DisplayFrame.visible(blank), "do not begin recording on black");
+      try {
+        CameraTransfer.displayPng(blank);
+        throw new AssertionError("saved a sleeping display");
+      } catch (java.io.IOException expected) {
+        check(expected.getMessage().contains("点亮眼镜"), "wake prompt");
+      }
+      b.setPixel(479,379,Color.rgb(0,8,0));
+      png.reset();
+      b.compress(Bitmap.CompressFormat.PNG,100,png);
+      check(DisplayFrame.visible(CameraTransfer.displayPng(png.toByteArray())), "keep dim HUD");
+      try {
+        DisplayFrame.visible(new byte[]{1,2,3});
+        throw new AssertionError("accepted invalid display PNG");
+      } catch (java.io.IOException expected) {
+        check(true,"invalid PNG rejected");
+      }
+    } finally { b.recycle(); }
+  }
+
   static byte[] audio() {
     byte[] pcm = new byte[32000];
     ByteBuffer b=ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN);
@@ -165,6 +192,7 @@ public class CoreSmoke {
 
   private static void run(String[] args) throws Exception {
     policies();
+    displayFrames();
     byte[] pcm=audio();
     System.out.println("core checks="+checks);
     photos();

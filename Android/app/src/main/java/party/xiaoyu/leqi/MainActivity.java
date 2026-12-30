@@ -70,13 +70,14 @@ public final class MainActivity extends Activity {
   private ViewfinderLink viewfinderLink;
   private CompanionSetup setup;
   private AlbumSync album;
-  private boolean oneShotActive, sdkPhotoPending;
+  private boolean oneShotActive, preparingOneShot, sdkPhotoPending;
   private int sdkPhotoRun;
   private int shotGeneration;
   private String pendingAction;
   private AssistantTabs tabs;
   private AppUpdate appUpdate;
   private TextView albumStatus;
+  private CharSequence albumBanner;
   private boolean albumActive, previewActive, hotspotVerified;
   private final android.os.Handler linkTimer = new android.os.Handler(android.os.Looper.getMainLooper());
   private int phoneBattery = -1, glassesBattery = -1;
@@ -197,6 +198,7 @@ public final class MainActivity extends Activity {
         box,
         "关闭手机直连网络",
         () -> {
+          cancelShotPreparation();
           if (camera != null) camera.stop();
           keepPreviewAwake(false);
           viewfinderLink.cancel();
@@ -227,6 +229,7 @@ public final class MainActivity extends Activity {
         box,
         "停止取景",
         () -> {
+          cancelShotPreparation();
           if (viewfinderLink.pendingFor(ViewfinderLink.Operation.CAMERA)) viewfinderLink.cancel();
           camera.stop();
           keepPreviewAwake(false);
@@ -264,6 +267,7 @@ public final class MainActivity extends Activity {
                 ui(
                     () -> {
                       albumActive = active;
+                      if (active) albumBanner = status.getText();
                       originalMedia.setEnabled(!active);
                       tabs.setKeepScreenOn(albumActive || previewActive);
                     });
@@ -272,6 +276,11 @@ public final class MainActivity extends Activity {
               public void status(String message) {
                 ui(
                     () -> {
+                      // A different operation may have taken over the shared banner.
+                      if (status.getText() == albumBanner) {
+                        status.setText(message);
+                        albumBanner = status.getText();
+                      }
                       albumStatus.setText(message);
                       albumStatus.setVisibility(android.view.View.VISIBLE);
                     });
@@ -666,11 +675,15 @@ public final class MainActivity extends Activity {
       status.setText("正在为相册或截图联网，请稍后再试");
       return false;
     }
+    prepareCamera();
+    return true;
+  }
+
+  private void prepareCamera() {
     preview.setImageDrawable(null);
     openGlasses();
     if (setup.supportsAutoJoin()) viewfinderLink.start(ViewfinderLink.Operation.CAMERA);
     else camera.start();
-    return true;
   }
 
   private void openFullscreen() {
@@ -1042,6 +1055,7 @@ public final class MainActivity extends Activity {
         setup.close();
         setup = newSetup(link);
       }
+      cancelShotPreparation();
       if (viewfinderLink != null) viewfinderLink.cancel();
       if (screen != null) screen.stop();
       if (recorder != null) recorder.stop();
@@ -1145,6 +1159,10 @@ public final class MainActivity extends Activity {
   private void requestAlbumSync() {
     if (screen != null) {status.setText("请先结束眼镜录屏"); return;}
     if (albumActive || viewfinderLink.pendingFor(ViewfinderLink.Operation.SCREENSHOT)) return;
+    if (oneShotActive || viewfinderLink.pendingFor(ViewfinderLink.Operation.CAMERA)) {
+      status.setText("请等待拍摄完成再同步相册");
+      return;
+    }
     albumStatus.setVisibility(android.view.View.GONE);
     if (setup == null || !setup.ready() || !connected || !bluetooth) {
       pendingAction = "album";
@@ -1202,34 +1220,64 @@ public final class MainActivity extends Activity {
 
   private void oneShot(boolean transfer) {
     if (!ready()) return;
-    if (oneShotActive || sdkPhotoPending || camera.busy() || timelapse.isActive()) {
-      status.setText("请等待当前拍摄完成");
+    if (oneShotActive || sdkPhotoPending || camera.busy() || preparingTimelapse
+        || timelapse.isActive() || albumActive || viewfinderLink.pendingFor(ViewfinderLink.Operation.CAMERA)) {
+      status.setText("请等待当前拍摄或传输完成");
       return;
     }
-    oneShotActive = true;
-    int run = ++shotGeneration;
     boolean temporary = !camera.isRunning();
-    if (temporary) {
-      openGlasses();
-      camera.start();
-    }
-    status.setText("正在准备眼镜快门…");
-    awaitOneShot(run, transfer, temporary, android.os.SystemClock.elapsedRealtime() + 18000);
+    // Use the same wake + verified route as the viewfinder, including hotspot fallback.
+    if (temporary && !startViewfinder()) return;
+    oneShotActive = preparingOneShot = true;
+    awaitOneShot(++shotGeneration, transfer, temporary, 0, false);
   }
 
-  private void awaitOneShot(int run, boolean transfer, boolean temporary, long deadline) {
-    if (run != shotGeneration) return;
-    if (!camera.isPreviewReady()) {
-      if (android.os.SystemClock.elapsedRealtime() >= deadline || !camera.isRunning()) {
-        oneShotActive = false;
-        if (temporary) camera.stop();
-        status.setText("未能连接眼镜相机，请连接同一 Wi-Fi 或创建手机直连网络");
-        return;
-      }
-      new android.os.Handler(getMainLooper())
-          .postDelayed(() -> awaitOneShot(run, transfer, temporary, deadline), 150);
+  private void cancelShotPreparation() {
+    if (!preparingOneShot) return;
+    ++shotGeneration;
+    preparingOneShot = oneShotActive = false;
+  }
+
+  private void awaitOneShot(int run, boolean transfer, boolean temporary, long deadline,
+      boolean retried) {
+    if (run != shotGeneration || !preparingOneShot) return;
+    if (viewfinderLink.pendingFor(ViewfinderLink.Operation.CAMERA)) {
+      // The network step has its own timeout. Don't charge it to the first-frame budget.
+      linkTimer.postDelayed(() -> awaitOneShot(run, transfer, temporary, 0, retried), 120);
       return;
     }
+    if (!camera.isPreviewReady()) {
+      if (temporary && camera.closedDuringStartup() && connected && bluetooth) {
+        camera.stop();
+        if (!retried) {
+          status.setText("眼镜刚唤醒，正在重新连接相机…");
+          linkTimer.postDelayed(() -> {
+            if (run != shotGeneration || !preparingOneShot) return;
+            prepareCamera();
+            awaitOneShot(run, transfer, true, 0, true);
+          }, 600);
+          return;
+        }
+        status.setText("眼镜相机启动中断，请点亮眼镜再拍照");
+      }
+      if (!camera.isRunning()) {
+        // Keep the specific network, permission or cancellation message.
+        cancelShotPreparation();
+        return;
+      }
+      long now = android.os.SystemClock.elapsedRealtime();
+      long until = deadline == 0 ? now + 18000 : deadline;
+      if (now >= until) {
+        cancelShotPreparation();
+        if (temporary) camera.stop();
+        status.setText("未收到取景画面，请点亮眼镜并检查连接");
+        return;
+      }
+      linkTimer.postDelayed(() -> awaitOneShot(run, transfer, temporary, until, retried), 120);
+      return;
+    }
+    // Never retry after dispatch: a lost write receipt does not mean the shutter failed.
+    preparingOneShot = false;
     camera.shutterForTimelapse(
         photo -> {
           if (run != shotGeneration) return;
@@ -1501,6 +1549,7 @@ public final class MainActivity extends Activity {
   @Override
   protected void onStop() {
     if (!network.waitingForPermission()) {
+      cancelShotPreparation();
       ++timelapseStartGeneration;
       preparingTimelapse = false;
     }

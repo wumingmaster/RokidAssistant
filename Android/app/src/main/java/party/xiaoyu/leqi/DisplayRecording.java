@@ -106,9 +106,11 @@ final class DisplayRecording implements IAudioStreamCbk {
       AlbumWire wire = new AlbumWire(peer,key,id,false);
       wire.message(new JSONObject().put("session",id));
       long deadline = SystemClock.elapsedRealtime()+6000, base=0, lastSecond=-1;
+      boolean waitingForLight = false;
       while (!stopped) {
         if (SystemClock.elapsedRealtime()>deadline) {
-          if (times.isEmpty()) error="眼镜没有返回画面";
+          if (times.isEmpty()) error=waitingForLight
+              ? "镜片画面全黑，未开始录屏。请点亮眼镜后重试" : "眼镜没有返回画面";
           break;
         }
         wire.send(new byte[]{1},1);
@@ -128,6 +130,14 @@ final class DisplayRecording implements IAudioStreamCbk {
         if (png[0]!=(byte)137 || png[1]!=80 || png[2]!=78 || png[3]!=71) throw new IOException();
         long now=SystemClock.elapsedRealtime();
         if (times.isEmpty()) {
+          // Never open the microphone or start the movie clock on a sleeping display.
+          // Keep the original deadline, even when the stream keeps returning black frames.
+          if (!DisplayFrame.visible(png)) {
+            if (!waitingForLight) host.status("等待镜片画面，请点亮眼镜。尚未开始录屏或收音",false);
+            waitingForLight = true;
+            continue;
+          }
+          if (stopped) break;
           base=now-time;
           encoder.append(png);
           times.add(0L);

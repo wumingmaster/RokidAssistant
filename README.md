@@ -8,7 +8,7 @@
 
 ## 手机端共用 Rust 核心
 
-当前源码为 Android 0.2.18（23）和 iOS 1.0（9）。两端通过 [Shared/leqi-core](Shared/leqi-core/README.md) 共用连接、媒体处理和数据校验逻辑。构建前请安装 Rust 和对应平台的编译目标。下方历史发行版下载地址保持不变。
+当前源码为 Android 0.2.19（24）和 iOS 1.0（9）。两端通过 [Shared/leqi-core](Shared/leqi-core/README.md) 共用连接、媒体处理和数据校验逻辑。构建前请安装 Rust 和对应平台的编译目标。下方历史发行版下载地址保持不变。
 
 ## 在眼镜上看 Apple Watch 的 HRV
 

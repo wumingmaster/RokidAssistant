@@ -48,6 +48,12 @@ final class CameraTransfer {
   private ServerSocket previewServer;
   private Socket previewSocket;
   private volatile boolean frameSeen;
+  private volatile String closedBeforeFrame;
+
+  boolean closedDuringStartup() {
+    String session = id;
+    return session != null && session.equals(closedBeforeFrame) && !frameSeen;
+  }
   private volatile String id;
   private int shot;
   private volatile boolean receiving;
@@ -328,7 +334,10 @@ final class CameraTransfer {
     } else if (sid != null && message.startsWith("CAMERA_LIVE_ISSUE:" + sid + ":")) {
       String reason = message.substring(message.lastIndexOf(':') + 1);
       switch (reason) {
-        case "closed": host.status("眼镜已结束取景"); break;
+        case "closed":
+          if (!frameSeen) closedBeforeFrame = sid;
+          host.status("眼镜已结束取景");
+          break;
         case "network": host.status("取景网络已断开，请重新开启取景"); break;
         case "permission": host.status("请在眼镜配套中允许使用相机"); break;
         case "foreground": host.status("请打开眼镜配套后重试"); break;
@@ -364,13 +373,11 @@ final class CameraTransfer {
 
   // Accept only a decoded display PNG. Re-encode the pixels so no source
   // metadata (including camera or location tags) reaches MediaStore.
-  private static byte[] displayPng(byte[] bytes, BitmapFactory.Options bounds) throws IOException {
-    if (!"image/png".equals(bounds.outMimeType)
-        || (long) bounds.outWidth * bounds.outHeight > 4096L * 2160)
-      throw new IOException("收到的不是有效的眼镜截屏，未保存");
-    Bitmap screen = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-    if (screen == null) throw new IOException("眼镜截屏解码失败，未保存");
+  static byte[] displayPng(byte[] bytes) throws IOException {
+    Bitmap screen = DisplayFrame.decode(bytes);
     try {
+      if (!DisplayFrame.hasLight(screen))
+        throw new IOException("镜片画面全黑，未保存。请点亮眼镜后再截图");
       ByteArrayOutputStream encoded = new ByteArrayOutputStream();
       if (!screen.compress(Bitmap.CompressFormat.PNG, 100, encoded))
         throw new IOException("眼镜截屏编码失败，未保存");
@@ -510,8 +517,9 @@ final class CameraTransfer {
                   BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length, opt);
                   if (opt.outWidth <= 0 || opt.outHeight <= 0) throw new IOException("照片格式无效");
                   if (screen) {
+                    byte[] screenshot = displayPng(image);
                     host.status("正在保存眼镜截图…");
-                    if (!host.saveScreenshot(displayPng(image, opt)))
+                    if (!host.saveScreenshot(screenshot))
                       throw new IOException("截图保存失败，请检查手机存储空间");
                     host.status("眼镜截图已保存至手机相册（" + opt.outWidth + " × " + opt.outHeight + "）");
                   } else if (callback != null) {
