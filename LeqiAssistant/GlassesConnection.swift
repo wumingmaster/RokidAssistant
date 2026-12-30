@@ -34,6 +34,15 @@ enum GlassesSDK {
         if let key = screenshotBridgeKey { UserDefaults.standard.set(true, forKey: key) }
     }
 
+    static func requestNativePhoto(using client: any RGCxrClient) async -> Int64? {
+        let device = RGCxrClientBLE.shared.connectedDeviceName
+        return await NativeShutter.request(
+            wake: { client.openApp(activityName: glassesActivity, url: "", callback: $0) },
+            connected: { isConnected && RGCxrClientBLE.shared.connectedDeviceName == device },
+            shoot: { client.takePhoto() }
+        )
+    }
+
     static func waitUntilConnected() async throws -> Bool {
         configure()
         let clock = ContinuousClock()

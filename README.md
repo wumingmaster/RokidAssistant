@@ -8,7 +8,7 @@
 
 ## 手机端共用 Rust 核心
 
-当前源码为 Android 0.2.19（24）和 iOS 1.0（9）。两端通过 [Shared/leqi-core](Shared/leqi-core/README.md) 共用连接、媒体处理和数据校验逻辑。构建前请安装 Rust 和对应平台的编译目标。下方历史发行版下载地址保持不变。
+当前源码为 Android 0.2.19（24）和 iOS 1.0（10）。两端通过 [Shared/leqi-core](Shared/leqi-core/README.md) 共用连接、媒体处理和数据校验逻辑。构建前请安装 Rust 和对应平台的编译目标。下方历史发行版下载地址保持不变。
 
 ## 在眼镜上看 Apple Watch 的 HRV
 
@@ -20,7 +20,8 @@ Apple Watch 通过蓝牙将最近一条心率变异性（SDNN）传到小米手�
 
 - 首次点「连接 / 授权眼镜」，在 Hi Rokid 中确认授权。之后打开乐奇助手，会等待 SDK 恢复蓝牙连接，并在连接后打开眼镜端应用。
 - 打开「拍照 → 眼镜相机取景器」，让 iPhone 和眼镜连接同一 Wi-Fi，即可在手机上看眼镜画面。手机快门需眼镜配套 0.63 或更新版本。首次使用时，请点取景页的「授权眼镜」并在 Hi Rokid 确认，在眼镜上允许使用相机。Glasses 2 使用配套 0.65 时会连续自动测光，取景无需先授权读取相册。轻点圆形快门，眼镜保存原片并恢复取景。配套 0.66 会将这张原片自动同步到 iPhone 的「照片」。首次同步时请允许乐奇助手添加照片；若同步中断，可用「同步眼镜相册」补传。
-- 「原生拍照」只触发眼镜快门，由眼镜和 Hi Rokid 管理照片。
+- 「原生拍照」和「拍照并传到相册」会先尝试唤醒眼镜配套，再请求一次原生快门。原生快门不依赖 Wi-Fi，回传原片需要 Wi-Fi。
+- 「眼镜截图并存到相册」保留当前镜片界面。画面全黑时不会保存，点亮眼镜后请重新截图。
 - 「拍照并传到相册」触发一次原生快门，再把眼镜原片通过本地 Wi-Fi 加密传到 iPhone。首次使用时需要允许添加照片和本地网络访问。
 - iPhone 的「同步眼镜相册」需安装眼镜配套 0.53 或更新版本。它读取眼镜 `DCIM/Camera`，首次处理最近 24 小时的照片，每次最多检查 10 张，保存成功后再推进同步位置。使用本 App 已保存的原片指纹避免重复导入。通过 Hi Rokid 或其他应用导入的照片无法使用本 App 的指纹判断。
 - 「开始录音」请求眼镜麦克风传送 PCM，录音最多 5 分钟。停止、离开 App 或蓝牙断开时保存已收到的音频，可分享最近的 WAV 文件。
@@ -77,6 +78,13 @@ Home Assistant 数据同步可在本机的 Gradle 用户配置 `~/.gradle/gradle
 ```sh
 pod install
 xcodebuild -workspace LeqiAssistant.xcworkspace -scheme LeqiAssistant -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+```
+
+在 macOS 上运行以下检查，用合成截图和模拟回调验证全黑截图拦截、取景启动重试和单次快门。真机唤醒、相册权限及原片回传仍需连接眼镜验证。
+
+```sh
+xcrun swiftc -parse-as-library LeqiAssistant/PhotoCaptureChecks.swift Tests/PhotoCaptureSmoke.swift -o /tmp/leqi-photo-check
+/tmp/leqi-photo-check
 ```
 
 要在真机运行，打开 `LeqiAssistant.xcworkspace`，选择 `LeqiAssistant` 和目标 iPhone，并在 Xcode 的 Signing & Capabilities 中使用你的开发团队和可用的 Bundle ID。

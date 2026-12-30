@@ -83,15 +83,20 @@ struct GlassesPhotoSpeedTestIntent: AppIntent {
     }
 
     func run() async -> Outcome {
-        // Explicitly take the picture first. Never trigger a second capture if
-        // the subsequent transfer fails or the phone lacks Wi-Fi.
-        let captureMillis = Int64(Date().timeIntervalSince1970 * 1000)
+        // Timestamp the exposure after wake-up. Transmission retries only fetch the photo.
         let takesPhoto = !screenshot && !benchmark && albumAfter == nil
-        if takesPhoto { client.takePhoto() }
-        if takesPhoto { NSLog("[即时分片拍照] 已请求原生快门，耗时 %.2f 秒", Date().timeIntervalSince(startedAt)) }
+        let captureMillis: Int64
+        if takesPhoto {
+            guard let timestamp = await GlassesSDK.requestNativePhoto(using: client) else {
+                return .failure("拍照已取消或眼镜连接已变化，未发出快门。")
+            }
+            captureMillis = timestamp
+        } else {
+            captureMillis = Int64(Date().timeIntervalSince1970 * 1000)
+        }
         guard let host = Self.wifiAddress() else {
             if screenshot { return .failure("请让 iPhone 和眼镜连接同一 Wi-Fi。") }
-            NSLog("[即时分片拍照] 手机没有 Wi-Fi 地址"); return .failure(takesPhoto ? "已触发原生拍照；手机未连接 Wi-Fi，照片留在眼镜中。" : "手机未连接 Wi-Fi，无法同步眼镜相册。") }
+            NSLog("[即时分片拍照] 手机没有 Wi-Fi 地址"); return .failure(takesPhoto ? "已发出快门请求，iPhone 未连接 Wi-Fi。请检查眼镜相册。" : "手机未连接 Wi-Fi，无法同步眼镜相册。") }
         let transferFailure = screenshot ? "眼镜截图传输失败，请检查 Wi-Fi 后重试。" : "照片定位或传输失败，照片留在眼镜中。"
         let maxBytes = 16 * 1024 * 1024 + (albumAfter == nil ? 0 : MemoryLayout<Int64>.size)
         return await withCheckedContinuation { continuation in
@@ -212,7 +217,7 @@ struct GlassesPhotoSpeedTestIntent: AppIntent {
                                     }
                                 }
                                 sendIfNeeded(benchmark ? 4 : 6)
-                                if !screenshot && openCompanion && (!benchmark || parts == 1) {
+                                if !screenshot && !takesPhoto && openCompanion && (!benchmark || parts == 1) {
                                     NSLog("[即时分片拍照] 请求启动眼镜传输程序")
                                     client.openApp(activityName: GlassesSDK.glassesActivity, url: "") { success in
                                         NSLog("[即时分片拍照] 眼镜启动回调: %@", success ? "成功" : "失败")

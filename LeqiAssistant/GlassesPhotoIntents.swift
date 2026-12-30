@@ -13,7 +13,9 @@ enum ShortcutPhotoCapture {
         running = true
         defer { running = false }
         guard try await GlassesSDK.waitUntilConnected() else { return connectionMessage }
-        CxrClient.shared.takePhoto()
+        guard await GlassesSDK.requestNativePhoto(using: CxrClient.shared) != nil else {
+            return "拍照已取消或眼镜连接已变化，未发出快门。"
+        }
         return "已发出原生拍照请求，请检查眼镜及官方相册。"
     }
 
@@ -90,6 +92,11 @@ enum ShortcutPhotoCapture {
         let transfer = NativePhotoParallelTest(client: CxrClient.shared, screenshot: true)
         switch await transfer.run() {
         case .success(let png):
+            switch DisplayScreenshot.inspect(png) {
+            case .invalid: return .failed("眼镜截图无法解码，未保存。请重新截图。")
+            case .black: return .failed("镜片画面全黑，未保存。请点亮眼镜后再截图。")
+            case .visible: break
+            }
             GlassesSDK.markScreenshotBridgeReady()
             guard await saveToPhotos(png, trackDigest: false) else {
                 return .failed("截图已收到，但无法保存到相册。")

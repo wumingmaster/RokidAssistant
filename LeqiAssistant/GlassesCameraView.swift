@@ -124,6 +124,7 @@ private final class GlassesCameraPreview: ObservableObject {
     var takingPhoto: Bool { activeShot != nil }
     var canShoot: Bool { running && frame != nil && shutterAvailable && !takingPhoto && !importingPhoto && !waitingForFrame }
 
+    private var wakeRetry = PreviewWakeRetry()
     private var shotNumber = 0
     private var shutterRetry: Task<Void, Never>?
     private var requestID: String?
@@ -137,6 +138,11 @@ private final class GlassesCameraPreview: ObservableObject {
 
     func start() {
         guard !running else { return }
+        wakeRetry = PreviewWakeRetry()
+        startSession()
+    }
+
+    private func startSession() {
         shotNumber = 0
         guard let host = NativePhotoParallelTest.wifiAddress() else {
             status = "请先将 iPhone 和眼镜连接同一 Wi-Fi。"
@@ -346,7 +352,13 @@ private final class GlassesCameraPreview: ObservableObject {
         case "busy": stop("眼镜摄像头正被使用，请退出正在使用相机的功能后重试。")
         case "unsupported": stop("这台眼镜的摄像头不支持当前预览配置。")
         case "network": stop("眼镜未能连接 iPhone，请检查两台设备是否在同一 Wi-Fi。")
-        case "closed": stop("眼镜已退出取景，预览结束。")
+        case "closed":
+            let retry = wakeRetry.consume(hasFrame: frame != nil, shotNumber: shotNumber)
+            stop("眼镜已退出取景，预览结束。")
+            if retry && GlassesSDK.isConnected && UIApplication.shared.applicationState != .background {
+                startSession()
+                if running { status = "眼镜刚唤醒，正在重新连接相机…" }
+            }
         default: stop("眼镜相机启动失败，请重试。")
         }
     }
