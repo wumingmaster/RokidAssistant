@@ -73,7 +73,7 @@ public final class AudioStudio extends Activity {
     intercom = "眼镜对讲机".equals(getIntent().getStringExtra("mode"));
     ScrollView scroll = new ScrollView(this);
     box = new LinearLayout(this);
-    box.setOrientation(1);
+    box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(24, 40, 24, 30);
     scroll.addView(box);
     setContentView(scroll);
@@ -373,8 +373,7 @@ public final class AudioStudio extends Activity {
                       () -> {
                         if (ws == socket
                             && floor.equals("other")
-                            && bytes.size() > 0
-                            && bytes.size() <= 64000) play(bytes.toByteArray());
+                            && LeqiCore.intercom(bytes.size(), 64000)) play(bytes.toByteArray());
                       });
                 }
 
@@ -407,7 +406,7 @@ public final class AudioStudio extends Activity {
   }
 
   private void askMic(String reason) {
-    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != 0) {
+    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
       permissionAction = reason;
       requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, 93);
       return;
@@ -473,6 +472,11 @@ public final class AudioStudio extends Activity {
 
   private void startMic(boolean listen) {
     if (mic != null) return;
+    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+      status.setText("需要麦克风权限才能开始收音");
+      if (!listen) releaseFloor();
+      return;
+    }
     int epoch = ++generation;
     try {
       int min =
@@ -496,7 +500,9 @@ public final class AudioStudio extends Activity {
               () -> {
                 short[] samples = new short[320], delay = new short[1280];
                 int pos = 0;
-                float gate = 0, loudSeconds = 0;
+                float gate = 0;
+                double loudSeconds = 0;
+                float[] levels = new float[2];
                 try {
                   while (epoch == generation) {
                     int n = input.read(samples, 0, samples.length);
@@ -511,25 +517,17 @@ public final class AudioStudio extends Activity {
                         channel.send(ByteString.of(bytes));
                       continue;
                     }
-                    double sum = 0;
-                    int peak = 0;
-                    for (int i = 0; i < n; i++) {
-                      sum += (double) samples[i] * samples[i];
-                      peak = Math.max(peak, Math.abs((int) samples[i]));
-                    }
-                    float rms = (float) Math.sqrt(sum / n);
+                    LeqiCore.levels(samples, n, levels);
+                    float rms = levels[0];
                     microphonePercent = Math.min(100, (int) (rms * 100 / 6000));
                     AudioDeviceInfo currentOutput =
                         output == null ? null : output.getRoutedDevice();
                     boolean speakerRoute =
                         currentOutput == null
                             || currentOutput.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
-                    boolean loud = rms >= 8192 || (rms >= 1966 && peak <= 2.4f * rms);
-                    loudSeconds =
-                        speakerRoute && loud
-                            ? loudSeconds + n / 16000f
-                            : Math.max(0, loudSeconds - 2 * n / 16000f);
-                    if (loudSeconds >= .65f) {
+                    loudSeconds = LeqiCore.feedback(loudSeconds, rms / 32768f, levels[1] / 32768f,
+                        n / 16000.0, speakerRoute);
+                    if (loudSeconds >= .65) {
                       main.post(
                           () -> {
                             if (epoch == generation) {
@@ -550,14 +548,7 @@ public final class AudioStudio extends Activity {
                     }
                     float target = until == 0 && rms > threshold ? 1 : 0;
                     gate += .3f * (target - gate);
-                    for (int i = 0; i < n; i++) {
-                      float dry = samples[i] * voice * gate;
-                      float wet = reverb ? delay[pos] * .24f : 0;
-                      short mixed = (short) (28000 * Math.tanh((dry + wet) / 28000));
-                      delay[pos] = mixed;
-                      pos = (pos + 1) % delay.length;
-                      samples[i] = mixed;
-                    }
+                    pos = LeqiCore.monitor(samples, n, delay, pos, voice * gate, reverb);
                     if (output != null) output.write(samples, 0, n);
                   }
                 } catch (RuntimeException ignored) {

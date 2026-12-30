@@ -10,17 +10,17 @@ struct TimelapsePlan {
     let showsWatermark: Bool
 
     init?(interval: Int, duration: Int, showsWatermark: Bool = true) {
-        guard (3...3600).contains(interval), (interval + 1...86400).contains(duration) else { return nil }
+        guard duration > interval, lq_frames(Int64(interval), Int64(duration)) > 0 else { return nil }
         self.interval = interval
         self.duration = duration
         self.showsWatermark = showsWatermark
     }
 
-    var frameCount: Int { (duration - 1) / interval + 1 }
+    var frameCount: Int { Int(lq_frames(Int64(interval), Int64(duration))) }
 
     // The first frame is at t = 0. A frame is never started at or after the deadline.
     func nextSlot(after slot: Int, elapsedSeconds: Int64) -> Int {
-        max(slot + 1, Int((elapsedSeconds + Int64(interval) - 1) / Int64(interval)))
+        Int(lq_next_slot(Int64(slot), max(0, elapsedSeconds), Int64(interval)))
     }
 }
 

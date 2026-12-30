@@ -96,7 +96,7 @@ nonisolated struct VideoPanorama {
         generator.maximumSize = CGSize(width: 640, height: 640)
 
         // Cover the whole timeline. Batching bounds decoded-frame memory for long clips.
-        let count = Int(min(12_000, max(2, ceil(duration * 6))))
+        let count = Int(lq_pano_samples(duration, 12_000))
         let spacing = duration / Double(count)
         var sequence: [Placement] = []
         var best: [Placement] = []

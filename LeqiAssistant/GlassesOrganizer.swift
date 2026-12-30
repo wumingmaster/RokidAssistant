@@ -32,7 +32,6 @@ final class GlassesOrganizer: ObservableObject {
     @Published private(set) var status = ""
     @Published private(set) var updating = false
 
-    private let maxSnapshotSize = 192 * 1024
     private let chunkSize = 240
     private var subscriptions = Set<AnyCancellable>()
     private var responseTimeout: Task<Void, Never>?
@@ -135,10 +134,11 @@ final class GlassesOrganizer: ObservableObject {
         guard let range = message.range(of: marker) else { return }
         let response = message[range.upperBound...].prefix(340)
         let parts = response.split(separator: ":", maxSplits: 2)
-        guard parts.count == 3, let offset = Int(parts[0]), offset == data.count,
-              let length = Int(parts[1]), (2...maxSnapshotSize).contains(length), offset < length,
-              expectedLength == nil || length == expectedLength else { return }
-        let byteCount = min(length - offset, chunkSize)
+        guard parts.count == 3, let offset = Int(parts[0]),
+              let length = Int(parts[1]) else { return }
+        let byteCount = Int(lq_snapshot(Int64(data.count), Int64(offset), Int64(length),
+                                        Int64(expectedLength ?? -1)))
+        guard byteCount > 0 else { return }
         let encodedCount = (byteCount + 2) / 3 * 4
         guard let bytes = Data(base64Encoded: String(parts[2].prefix(encodedCount))),
               bytes.count == byteCount else { return }

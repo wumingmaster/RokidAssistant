@@ -130,8 +130,7 @@ struct GlassesPhotoSpeedTestIntent: AppIntent {
                                                   totalBytes == nil || totalBytes == total, fragments[index] == nil else { throw CocoaError(.fileReadCorruptFile) }
                                             let box = try AES.GCM.SealedBox(combined: Data(buffer[buffer.index(after: newline)...]))
                                             let part = try AES.GCM.open(box, using: key, authenticating: Data("\(id):\(index):\(total)".utf8))
-                                            let chunkSize = (total + parts - 1) / parts
-                                            let expected = max(0, min(total, (index+1)*chunkSize) - index*chunkSize)
+                                            let expected = Int(lq_fragment(Int64(total), Int32(parts), Int32(index)))
                                             guard part.count == expected else { throw CocoaError(.fileReadCorruptFile) }
                                             totalBytes = total; fragments[index] = part
                                             if fragments.count == parts {

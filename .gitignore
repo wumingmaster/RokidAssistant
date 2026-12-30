@@ -24,3 +24,4 @@ password
 /Android/**/build/
 /Android/**/.cxx/
 /Android/local.properties
+/Shared/leqi-core/target/

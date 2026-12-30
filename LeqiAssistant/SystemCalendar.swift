@@ -58,7 +58,11 @@ final class SystemCalendar: ObservableObject {
         if access == .fullAccess,
            let end = calendar.date(byAdding: .month, value: 2, to: .now) {
             let now = Date.now
-            agenda = events(from: now, to: end).prefix(100).enumerated().map { position, event in
+            let millis: (Date) -> Int64 = { Int64($0.timeIntervalSince1970 * 1000) }
+            agenda = events(from: now, to: end).filter { event in
+                event.isAllDay || lq_event_visible(millis(event.startDate), millis(event.endDate),
+                                                  millis(now), millis(end))
+            }.prefix(100).enumerated().map { position, event in
                 OrganizerWidgetData.Item(
                     id: "calendar-\(event.eventIdentifier ?? String(position))-\(event.startDate.timeIntervalSince1970)",
                     title: event.title ?? "未命名日程",

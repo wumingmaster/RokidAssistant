@@ -120,7 +120,7 @@ final class DisplayRecording implements IAudioStreamCbk {
         byte[] png=new byte[n];
         for (int offset=0;offset<n;) {
           byte[] chunk=wire.receive();
-          if (chunk.length>n-offset) throw new IOException();
+          if (!LeqiCore.block(n,offset,chunk.length)) throw new IOException();
           System.arraycopy(chunk,0,png,offset,chunk.length);
           offset+=chunk.length;
         }

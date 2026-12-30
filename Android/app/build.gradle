@@ -7,16 +7,29 @@ android { sourceSets.main.java.srcDir('../../Shared/java')
  ndkVersion '27.2.12479018'
  externalNativeBuild { cmake { path file('src/main/cpp/CMakeLists.txt'); version '3.22.1' } }
  namespace 'party.xiaoyu.leqi'; compileSdk 35
- defaultConfig { applicationId 'party.xiaoyu.leqi'; minSdk 28; targetSdk 35; versionCode 22; versionName '0.2.17'
+ defaultConfig { applicationId 'party.xiaoyu.leqi'; minSdk 28; targetSdk 35; versionCode 23; versionName '0.2.18'
   externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared' } }
   ndk { abiFilters 'arm64-v8a' }
   buildConfigField 'String', 'HOME_STATUS_URL', '\"' + quotedHomeStatusUrl + '\"' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
+ compileOnly 'androidx.annotation:annotation-jvm:1.6.0'
  implementation 'com.google.zxing:core:3.5.3'
  implementation 'com.rokid.cxr:client-l:1.1.2'
  implementation 'org.opencv:opencv:4.10.0'
  implementation 'com.squareup.okhttp3:okhttp:4.9.1'
  implementation 'androidx.media3:media3-transformer:1.5.1'
+}
+
+// Cargo maintains its own incremental cache. Never link an old .a after a Rust edit.
+def coreDir = file('../../Shared/leqi-core')
+def rustCore = tasks.register('buildLeqiCore', Exec) {
+    workingDir coreDir
+    commandLine 'cargo', 'build', '--locked', '--offline', '--release',
+            '--target-dir', 'target', '--target', 'aarch64-linux-android'
+}
+tasks.configureEach {
+    if (name.startsWith('buildCMake') || name.startsWith('externalNativeBuild') || name == 'preBuild')
+        dependsOn rustCore
 }

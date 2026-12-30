@@ -149,7 +149,10 @@ final class LocalViewfinderNetwork {
     if (activity.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
       if (!permissionPending) {
         permissionPending = true;
-        activity.requestPermissions(new String[] {permission}, 89);
+        String[] requested = Build.VERSION.SDK_INT >= 31 && Build.VERSION.SDK_INT < 33
+            ? new String[] {permission, Manifest.permission.ACCESS_COARSE_LOCATION}
+            : new String[] {permission};
+        activity.requestPermissions(requested, 89);
       }
       return;
     }

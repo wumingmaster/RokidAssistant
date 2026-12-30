@@ -51,7 +51,7 @@ final class WatchReceiver extends BluetoothGattServerCallback {
             service.addCharacteristic(new BluetoothGattCharacteristic(WRITE,BluetoothGattCharacteristic.PROPERTY_WRITE,BluetoothGattCharacteristic.PERMISSION_WRITE));
             if(server==null || !server.addService(service)){fail("无法启动蓝牙服务");return;}
             if(saved==null)ui.postDelayed(()->fail("接收已超时，请重试"),180000);
-        }catch(Exception ex){fail("蓝牙启动失败，请检查附近设备权限");}
+        }catch(SecurityException denied){fail("附近设备权限已关闭");}catch(Exception ex){fail("蓝牙启动失败，请检查附近设备权限");}
     }
     @Override public synchronized void onServiceAdded(int status,BluetoothGattService service){
         if(closed)return;
@@ -60,7 +60,7 @@ final class WatchReceiver extends BluetoothGattServerCallback {
             radio.startAdvertising(new AdvertiseSettings.Builder().setConnectable(true)
                 .setAdvertiseMode(saved==null?AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY:AdvertiseSettings.ADVERTISE_MODE_BALANCED).build(),
                 new AdvertiseData.Builder().addServiceUuid(new ParcelUuid(SERVICE)).build(),advert);
-        }catch(Exception e){fail("无法启动蓝牙广播");}
+        }catch(SecurityException denied){fail("附近设备权限已关闭");}catch(Exception e){fail("无法启动蓝牙广播");}
     }
     @Override public synchronized void onMtuChanged(BluetoothDevice d,int size){if(!closed)mtu.put(d,Math.max(23,size));}
     @Override public synchronized void onConnectionStateChange(BluetoothDevice d,int status,int state){
@@ -132,7 +132,7 @@ final class WatchReceiver extends BluetoothGattServerCallback {
         }
     }
     private boolean reply(BluetoothDevice d,int id,int status,int offset,byte[] bytes){
-        try{if(server.sendResponse(d,id,status,offset,bytes))return true;}catch(Exception ignored){}
+        try{if(server.sendResponse(d,id,status,offset,bytes))return true;}catch(SecurityException denied){fail("附近设备权限已关闭");return false;}catch(Exception ignored){}
         fail("蓝牙应答失败，请重试");return false;
     }
     private void fail(String msg){
@@ -142,8 +142,8 @@ final class WatchReceiver extends BluetoothGattServerCallback {
         if(closed)return;
         closed=true;
         ui.removeCallbacksAndMessages(null);
-        try{if(radio!=null)radio.stopAdvertising(advert);}catch(Exception ignored){}
-        try{if(server!=null)server.close();}catch(Exception ignored){}
+        try{if(radio!=null)radio.stopAdvertising(advert);}catch(SecurityException revoked){/* Permission revoked during teardown. */}catch(Exception ignored){}
+        try{if(server!=null)server.close();}catch(SecurityException revoked){/* Permission revoked during teardown. */}catch(Exception ignored){}
         session=null;
         peer=null;
         mtu.clear();

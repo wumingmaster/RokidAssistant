@@ -34,7 +34,7 @@ public final class HealthScan extends Activity implements TextureView.SurfaceTex
     Button cancel=new Button(this);cancel.setText("返回");cancel.setOnClickListener(v->finish());
     column.addView(cancel);setContentView(column);
     preview.setSurfaceTextureListener(this);
-    if(checkSelfPermission("android.permission.CAMERA")!=0)requestPermissions(new String[]{"android.permission.CAMERA"},1);
+    if(checkSelfPermission("android.permission.CAMERA")!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{"android.permission.CAMERA"},1);
   }
   public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
     super.onRequestPermissionsResult(code,permissions,results);
@@ -46,7 +46,7 @@ public final class HealthScan extends Activity implements TextureView.SurfaceTex
   @Override protected void onDestroy(){executor.shutdownNow();super.onDestroy();}
   private void close(){if(camera!=null){camera.setPreviewCallback(null);camera.release();camera=null;}}
   private void start(){
-    if(!resumed||!preview.isAvailable()||camera!=null||checkSelfPermission("android.permission.CAMERA")!=0)return;
+    if(!resumed||!preview.isAvailable()||camera!=null||checkSelfPermission("android.permission.CAMERA")!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;
     try {
       Camera.CameraInfo info=new Camera.CameraInfo();
       Camera.getCameraInfo(0,info);

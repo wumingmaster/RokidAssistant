@@ -128,7 +128,8 @@ final class GlassesConnection: ObservableObject {
         bluetoothConnected = RGCxrClientBLE.shared.isConnected
         if authorized { UserDefaults.standard.set(true, forKey: authorizedKey) }
         guard foreground, UIApplication.shared.applicationState == .active else { return }
-        guard authorized else {
+        let action = lq_link_action(authorized, bluetoothConnected, attemptedOpen, GlassesSDK.hasScreenshotBridge)
+        guard action != Int32(LQ_AUTH) else {
             guard !refreshing else { return }
             if case .authenticating = client.auth.currentState {
                 status = "请在 Hi Rokid 中确认授权。"
@@ -141,12 +142,12 @@ final class GlassesConnection: ObservableObject {
             }
             return
         }
-        guard bluetoothConnected else {
+        guard action != Int32(LQ_WAIT_BT) else {
             status = "正在等待眼镜连接…"
             return
         }
         if !attemptedOpen {
-            if GlassesSDK.hasScreenshotBridge {
+            if action == Int32(LQ_READY) {
                 attemptedOpen = true
                 status = "眼镜已连接。"
             } else {

@@ -31,7 +31,8 @@ nonisolated enum SlowMotionVideo {
         guard let source = try await asset.loadTracks(withMediaType: .video).first else { throw CameraLabFailure.noVideo }
         let fps = try await source.load(.nominalFrameRate)
         guard fps.isFinite, fps >= 0 else { throw CameraLabFailure.noVideo }
-        guard fps >= 45 else { throw CameraLabFailure.standardRate(fps) }
+        let ratio = lq_slow_ratio(Double(fps))
+        guard ratio > 0 else { throw CameraLabFailure.standardRate(fps) }
 
         let range = try await source.load(.timeRange)
         guard range.duration.seconds.isFinite, range.duration.seconds > 0 else { throw CameraLabFailure.noVideo }
@@ -55,7 +56,6 @@ nonisolated enum SlowMotionVideo {
         }
 
         let outputFPS: Int32 = 30
-        let ratio = Double(fps) / Double(outputFPS)
         let sourceRange = CMTimeRange(start: .zero, duration: range.duration)
         let duration = CMTimeMultiplyByFloat64(range.duration, multiplier: ratio)
         composition.scaleTimeRange(sourceRange, toDuration: duration)

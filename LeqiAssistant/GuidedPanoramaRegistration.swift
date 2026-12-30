@@ -84,33 +84,12 @@ nonisolated struct GuidedPanoramaRegistration {
     }
 
     private func correlation(_ a: Gray, _ b: Gray, focal: Float, angle: Float, shiftY: Float, strideBy: Int) -> Double {
-        let cx = Float(a.width - 1) / 2, cy = Float(a.height - 1) / 2
-        let c = cos(angle), s = sin(angle)
-        var count = 0
-        var sumA = 0, sumB = 0, squareA = 0, squareB = 0, product = 0
-        for x in stride(from: 3, to: a.width - 3, by: strideBy) {
-            let sourceX = Float(x) - cx
-            let denominator = c - s * sourceX / focal
-            guard denominator > 0 else { continue }
-            let mapped = cx + (c * sourceX + s * focal) / denominator
-            guard mapped >= 2, mapped < Float(a.width - 2) else { continue }
-            let ix = Int(mapped.rounded())
-            for y in stride(from: 3, to: a.height - 3, by: strideBy) {
-                let py = cy + (Float(y) - cy - shiftY) / denominator
-                guard py >= 2, py < Float(a.height - 2) else { continue }
-                let p = Int(a.bytes[Int(py.rounded()) * a.width + ix])
-                let q = Int(b.bytes[y * b.width + x])
-                count += 1
-                sumA += p
-                sumB += q
-                squareA += p * p
-                squareB += q * q
-                product += p * q
+        guard a.width == b.width, a.height == b.height, a.bytes.count == b.bytes.count else { return -1 }
+        return a.bytes.withUnsafeBufferPointer { left in
+            b.bytes.withUnsafeBufferPointer { right in
+                lq_correlation(left.baseAddress, right.baseAddress, left.count, a.width, a.height,
+                               focal, angle, shiftY, strideBy)
             }
         }
-        guard count >= a.width * a.height / (strideBy * strideBy * 4) else { return -1 }
-        let variance = Double(count * squareA - sumA * sumA) * Double(count * squareB - sumB * sumB)
-        guard variance > 0 else { return -1 }
-        return Double(count * product - sumA * sumB) / sqrt(variance)
     }
 }

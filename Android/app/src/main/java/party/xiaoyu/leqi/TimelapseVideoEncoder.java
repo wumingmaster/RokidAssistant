@@ -125,30 +125,11 @@ final class TimelapseVideoEncoder implements AutoCloseable {
   private void writeYuv(Bitmap b, android.media.Image image) {
     android.media.Image.Plane[] p = image.getPlanes();
     ByteBuffer y = p[0].getBuffer(), u = p[1].getBuffer(), v = p[2].getBuffer();
-    int[] row = {p[0].getRowStride(), p[1].getRowStride(), p[2].getRowStride()},
-        pixel = {p[0].getPixelStride(), p[1].getPixelStride(), p[2].getPixelStride()};
     int[] colors = new int[width * height];
     b.getPixels(colors, 0, width, 0, 0, width, height);
-    for (int yy = 0; yy < height; yy++)
-      for (int x = 0; x < width; x++) {
-        int rgb = colors[yy * width + x],
-            r = (rgb >> 16) & 255,
-            g = (rgb >> 8) & 255,
-            bl = rgb & 255;
-        int yi = yy * row[0] + x * pixel[0];
-        y.put(
-            yi, (byte) Math.max(0, Math.min(255, ((66 * r + 129 * g + 25 * bl + 128) >> 8) + 16)));
-        if ((yy & 1) == 0 && (x & 1) == 0) {
-          int ui = (yy / 2) * row[1] + (x / 2) * pixel[1],
-              vi = (yy / 2) * row[2] + (x / 2) * pixel[2];
-          u.put(
-              ui,
-              (byte) Math.max(0, Math.min(255, ((-38 * r - 74 * g + 112 * bl + 128) >> 8) + 128)));
-          v.put(
-              vi,
-              (byte) Math.max(0, Math.min(255, ((112 * r - 94 * g - 18 * bl + 128) >> 8) + 128)));
-        }
-      }
+    LeqiCore.yuv(colors, width, height, y, u, v,
+        p[0].getRowStride(), p[1].getRowStride(), p[2].getRowStride(),
+        p[0].getPixelStride(), p[1].getPixelStride(), p[2].getPixelStride());
   }
 
   private void drain(boolean eos) throws Exception {

@@ -225,11 +225,14 @@ struct GlassesAudioView: View {
             checkingSources = false
         }
         if let id = pauseRequest, let marker = message.range(of: "AUDIO_BT_PAUSED:\(id):") {
-            switch message[marker.upperBound...].prefix(while: { $0.isLetter || $0 == "_" }) {
-            case "paused": pauseStatus = "眼镜当前音频已暂停。可在 MacBook 开始播放。"
-            case "no_playback": pauseStatus = "眼镜当前没有正在播放的蓝牙音频。"
-            case "unconfirmed": pauseStatus = "已请求暂停，眼镜还没有确认播放状态。"
-            case "busy": pauseStatus = "上一条暂停操作仍在处理。"
+            let reply = Array(message[marker.upperBound...].utf8.prefix(257)).withUnsafeBufferPointer {
+                lq_audio_status($0.baseAddress, $0.count)
+            }
+            switch Int(reply) {
+            case Int(LQ_PAUSED): pauseStatus = "眼镜当前音频已暂停。可在 MacBook 开始播放。"
+            case Int(LQ_NO_PLAYBACK): pauseStatus = "眼镜当前没有正在播放的蓝牙音频。"
+            case Int(LQ_UNCONFIRMED): pauseStatus = "已请求暂停，眼镜还没有确认播放状态。"
+            case Int(LQ_BUSY): pauseStatus = "上一条暂停操作仍在处理。"
             default: pauseStatus = "当前蓝牙音源无法通过眼镜暂停。"
             }
             pauseRequest = nil

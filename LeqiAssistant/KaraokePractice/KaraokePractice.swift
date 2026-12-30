@@ -283,14 +283,8 @@ final class KaraokePractice: ObservableObject {
         guard let samples = buffer.floatChannelData?.pointee, buffer.format.sampleRate > 0 else { return nil }
         let frames = Int(buffer.frameLength)
         guard frames > 0 else { return nil }
-        var peak: Float = 0
-        var energy: Float = 0
-        for index in 0..<frames {
-            let sample = samples[index]
-            peak = max(peak, abs(sample))
-            energy += sample * sample
-        }
-        return ((energy / Float(frames)).squareRoot(), peak, Double(frames) / buffer.format.sampleRate)
+        let levels = lq_levels_f32(samples, frames)
+        return (levels.rms, levels.peak, Double(frames) / buffer.format.sampleRate)
     }
 
     func calibrateBacking() {

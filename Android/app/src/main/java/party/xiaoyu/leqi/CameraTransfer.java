@@ -167,7 +167,7 @@ final class CameraTransfer {
           DataInputStream in = new DataInputStream(socket.getInputStream());
           while (active(session)) {
             int length = in.readInt();
-            if (length < 29 || length > 1048576) throw new IOException("取景数据异常");
+            if (!LeqiCore.viewfinder(length, 29)) throw new IOException("取景数据异常");
             byte[] frame = new byte[length];
             in.readFully(frame);
             byte[] jpeg =
@@ -306,11 +306,11 @@ final class CameraTransfer {
     }
     String sid = id;
     if (sid != null && message.startsWith("CAMERA_LIVE_PHOTO:" + sid + ":")) {
-      String[] p = message.split(":");
+      String[] p = message.split(":", 4);
       if (p.length < 4) return;
       try {
         int response = Integer.parseInt(p[2]);
-        long photo = p.length >= 5 && p[3].equals("saved") ? Long.parseLong(p[4]) : 0;
+        long photo = Math.max(0, LeqiCore.photoId(p[3]));
         timer.post(
             () -> {
               if (!sid.equals(id) || response != shot) return;
@@ -490,11 +490,7 @@ final class CameraTransfer {
                               Arrays.copyOfRange(encrypted, 0, 12),
                               Arrays.copyOfRange(encrypted, 12, encrypted.length),
                               tid + ":" + index + ":" + total);
-                      int expected =
-                          Math.max(
-                              0,
-                              Math.min(total, (index + 1) * ((total + parts - 1) / parts))
-                                  - index * ((total + parts - 1) / parts));
+                      long expected = LeqiCore.fragment(total, parts, index);
                       if (chunks[index].length != expected) throw new IOException("照片分片长度不符");
                     }
                   }

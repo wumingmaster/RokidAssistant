@@ -34,7 +34,7 @@ final class GlassesTimelapse {
   private Phase phase = Phase.IDLE;
   private boolean interrupted, stopping, finishImport, waiting, closed, cleaning;
   private int requested, missed, interval, duration, index;
-  private long deadline;
+  private long deadline, startedAt, slot;
   private String device = "", mark = "", deleteId = "";
   private File output;
   private TimelapseVideoEncoder encoder;
@@ -56,7 +56,7 @@ final class GlassesTimelapse {
 
   void start(int interval, int duration, boolean watermark) {
     if (isActive() || cleaning) return;
-    if (interval < 3 || interval > 3600 || duration < interval || duration > 86400) {
+    if (LeqiCore.frames(interval, duration) == 0) {
       host.status("间隔需为 3–3600 秒，总时长需至少一个间隔且不超过 24 小时");
       return;
     }
@@ -77,7 +77,9 @@ final class GlassesTimelapse {
     mark = id();
     host.send("PHOTO_TIMELAPSE_MARK:" + mark);
     phase = Phase.SHOOTING;
-    deadline = SystemClock.uptimeMillis() + duration * 1000L;
+    startedAt = SystemClock.uptimeMillis();
+    slot = 0;
+    deadline = startedAt + duration * 1000L;
     tick.run();
   }
 
@@ -108,7 +110,11 @@ final class GlassesTimelapse {
                   if (stopping) beginImport();
                 });
           }
-          main.postAtTime(this, Math.min(deadline, now + interval * 1000L));
+          long step = interval * 1000L;
+          long next = LeqiCore.nextSlot(slot, now - startedAt, step);
+          missed += (int) (next - slot - 1);
+          slot = next;
+          main.postAtTime(this, Math.min(deadline, startedAt + slot * step));
         }
       };
 

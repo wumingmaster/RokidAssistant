@@ -8,3 +8,13 @@ add_library(leqi_panorama SHARED photo_lab.cpp rotation_jni.cpp rotation_panoram
 target_compile_features(leqi_panorama PRIVATE cxx_std_17)
 target_link_libraries(leqi_panorama PRIVATE leqi_stitching OpenCV::opencv_java4 log)
 target_link_options(leqi_panorama PRIVATE "-Wl,-z,max-page-size=16384")
+
+get_filename_component(LEQI_CORE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../Shared/leqi-core" ABSOLUTE)
+if(NOT ANDROID_ABI STREQUAL "arm64-v8a")
+    message(FATAL_ERROR "No Rust target configured for ${ANDROID_ABI}")
+endif()
+add_library(leqi_core_jni SHARED core_jni.cpp)
+target_include_directories(leqi_core_jni PRIVATE "${LEQI_CORE}/include")
+target_link_libraries(leqi_core_jni PRIVATE
+    "${LEQI_CORE}/target/aarch64-linux-android/release/libleqi_core.a" log android dl m)
+target_link_options(leqi_core_jni PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--exclude-libs,ALL")

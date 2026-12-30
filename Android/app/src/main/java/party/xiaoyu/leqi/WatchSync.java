@@ -102,7 +102,7 @@ public final class WatchSync extends Service implements WatchReceiver.Listener {
         if(closing)return;
         if(receiver!=null)receiver.close();
         receiver=null;
-        int delay=Math.min(60,2<<Math.min(failures++,5));
+        int delay=LeqiCore.retrySeconds(failures++);
         update(reason+" · "+delay+" 秒后重试");
         main.removeCallbacks(restart);
         main.postDelayed(restart,delay*1000L);

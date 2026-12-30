@@ -77,7 +77,7 @@ final class MediaFiles {
     try {
       c.startActivity(share ? Intent.createChooser(i, "分享") : i);
     } catch (ActivityNotFoundException e) {
-      android.widget.Toast.makeText(c, "没有可打开此文件的应用", 0).show();
+      android.widget.Toast.makeText(c, "没有可打开此文件的应用", android.widget.Toast.LENGTH_SHORT).show();
     }
   }
 }

@@ -142,7 +142,7 @@ final class VideoPanorama {
         android.util.Log.i("LeqiSweep", "rotation fit unavailable: " + e.getMessage());
         progress.update("正在使用备用配准方式…");
       }
-      int samples = (int) Math.max(2, Math.min(240, Math.ceil(duration * 0.006)));
+      int samples = LeqiCore.panoSamples(duration / 1000.0, 240);
       long firstTime = 0, lastTime = 0;
       int skipped = 0;
       for (int i = 0; i < samples; i++) {
@@ -171,9 +171,7 @@ final class VideoPanorama {
         Point center = project(rel, new Point(next.gray.cols() / 2.0, next.gray.rows() / 2.0));
         double dx = center.x - next.gray.cols() / 2.0, dy = center.y - next.gray.rows() / 2.0;
         if (i % 15 == 0) android.util.Log.i("LeqiSweep", "delta=" + dx + "," + dy);
-        if (Math.abs(dx) < next.gray.cols() * 0.09
-            || Math.abs(dx) > next.gray.cols() * 0.68
-            || Math.abs(dy) > next.gray.rows() * 0.3) {
+        if (!LeqiCore.panShift(dx, dy, next.gray.cols(), next.gray.rows())) {
           rel.release();
           next.close();
           continue;
@@ -397,12 +395,7 @@ final class VideoPanorama {
 
   private static Mat feather(int w, int h) {
     float[] p = new float[w * h];
-    for (int y = 0; y < h; y++)
-      for (int x = 0; x < w; x++) {
-        float fx = Math.min(1f, Math.min(x + 1, w - x) / (float) Math.max(1, w / 5)),
-            fy = Math.min(1f, Math.min(y + 1, h - y) / (float) Math.max(1, h / 8));
-        p[y * w + x] = Math.max(.001f, fx * fy);
-      }
+    LeqiCore.feather(p, w, h);
     Mat m = new Mat(h, w, CvType.CV_32FC1);
     m.put(0, 0, p);
     return m;

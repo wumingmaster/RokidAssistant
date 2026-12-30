@@ -10,6 +10,7 @@ import java.util.concurrent.*;
 import org.json.JSONObject;
 
 /** Called on a worker, only for a foreground, user-initiated refresh. */
+@androidx.annotation.RequiresApi(34)
 final class HealthReader {
   private final HealthConnectManager manager;
   private final Context context;
@@ -81,7 +82,7 @@ final class HealthReader {
     if(manager==null) return out.put("failed",1);
     for(String permission:HealthPanel.PERMISSIONS) {
       if(Thread.interrupted()) throw new InterruptedException();
-      if(context.checkSelfPermission(permission)!=0) continue;
+      if(context.checkSelfPermission(permission)!=android.content.pm.PackageManager.PERMISSION_GRANTED) continue;
       try {
         switch(permission.substring(permission.lastIndexOf('.')+1)) {
           case "READ_HEART_RATE": latest(HeartRateRecord.class,out,true); break;

@@ -297,7 +297,7 @@ private final class IntercomSession: ObservableObject {
     }
 
     private func play(_ bytes: Data) {
-        guard bytes.count >= 2, bytes.count <= 16384, bytes.count.isMultiple(of: 2), queued < 9 else { return }
+        guard lq_intercom(Int64(bytes.count), 16384), queued < 9 else { return }
         do { try enableAudio() }
         catch {
             if status != "无法开启手机扬声器。" {
@@ -310,12 +310,10 @@ private final class IntercomSession: ObservableObject {
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(bytes.count / 2)),
               let channel = buffer.floatChannelData?[0] else { return }
         buffer.frameLength = buffer.frameCapacity
-        bytes.withUnsafeBytes { raw in
-            for i in 0..<Int(buffer.frameLength) {
-                let sample = UInt16(raw[2*i]) | (UInt16(raw[2*i+1]) << 8)
-                channel[i] = Float(Int16(bitPattern: sample)) / 32768
-            }
+        let decoded = bytes.withUnsafeBytes { raw in
+            lq_decode(raw.bindMemory(to: UInt8.self).baseAddress, raw.count, channel)
         }
+        guard decoded else { return }
         let epoch = playbackEpoch
         queued += 1
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in

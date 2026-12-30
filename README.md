@@ -6,6 +6,10 @@
 - `Android/` 是 Android 手机 App 源码，支持眼镜设置、直连取景、相册与录音、延时摄影、全景与照片处理、练唱、对讲、日历和桌面小组件。
 - `GlassesCompanion/app/` 是眼镜配套源码，`GlassesCompanion/tools/` 包含 APK 构建脚本。
 
+## 手机端共用 Rust 核心
+
+当前源码为 Android 0.2.18（23）和 iOS 1.0（9）。两端通过 [Shared/leqi-core](Shared/leqi-core/README.md) 共用连接、媒体处理和数据校验逻辑。构建前请安装 Rust 和对应平台的编译目标。下方历史发行版下载地址保持不变。
+
 ## 在眼镜上看 Apple Watch 的 HRV
 
 [手表直连小米的使用与构建说明](WatchHRV/README.md) · 源码测试功能，需自行构建，旧版 0.2.5 下载包不含此功能。
@@ -62,13 +66,13 @@ Apple Watch 通过蓝牙将最近一条心率变异性（SDNN）传到小米手�
 - 拍摄和相册支持取景快门、原片同步、眼镜截图，以及从视频生成全景。水印可以关闭。延时摄影先记录本次快门返回的原片编号，再按编号导入并生成 24 fps 视频。删除本次原片时会核对成片、眼镜身份和原片指纹。
 - 「水平 360° 全景」使用 13 张按顺序拍摄的照片，最后一张应对准第一张。夜景降噪和星轨合成使用同机位的 2–16 张照片。慢镜头使用高帧率原视频。
 - 可从桌面添加眼镜便签、日程小组件，或长按应用图标发起拍照。系统日历使用手机已安装的日历编辑器。对讲机使用与 iOS 相同的房间邀请链接，异地对讲需要能访问房间服务器。
-- 使用 JDK 17、Gradle 8.11.1、Android SDK Platform 35、NDK 27.2.12479018 和 CMake 3.22.1 构建。在仓库根目录运行 `gradle -p Android assembleDebug` 或 `gradle -p Android assembleRelease`。公开分发前使用维护者的发布证书签名。
+- 先运行 `rustup target add aarch64-linux-android`。使用 JDK 17、Gradle 8.13、Android SDK Platform 35、NDK 27.2.12479018 和 CMake 3.22.1 构建。在仓库根目录运行 `gradle -p Android assembleDebug` 或 `gradle -p Android assembleRelease`。公开分发前使用维护者的发布证书签名。
 
 Home Assistant 数据同步可在本机的 Gradle 用户配置 `~/.gradle/gradle.properties` 中设置 `leqi.homeStatusUrl=https://your-server.example/v1/status`，也可通过构建参数传入。只支持 HTTPS；不配置时其他功能仍可使用。服务令牌通过 App 输入并使用 Android Keystore 加密保存，不要将真实地址、令牌或签名文件提交到仓库。该公开工程默认不包含个人服务地址。
 
 ## 构建 iPhone App
 
-安装 Xcode 和 CocoaPods。在仓库根目录执行以下命令，恢复锁定的 RGCxrClient 1.0.1、RGCoreKit 0.0.2 及其依赖。
+安装 Xcode 和 CocoaPods，运行 `rustup target add aarch64-apple-ios`。在仓库根目录执行以下命令，恢复锁定的 RGCxrClient 1.0.1、RGCoreKit 0.0.2 及其依赖。
 
 ```sh
 pod install
@@ -86,13 +90,13 @@ xcodebuild -workspace LeqiAssistant.xcworkspace -scheme LeqiAssistant -destinati
 
 ```sh
 python3 GlassesCompanion/tools/build_dev_apk.py \
-  --code 72 --version 0.72 \
+  --code 73 --version 0.73 \
   --sdk "$ANDROID_SDK_ROOT" \
   --signer-dir "$LEQI_APK_SIGNER_DIR" \
-  --output /tmp/rokid-companion-0.72.apk
+  --output /tmp/rokid-companion-0.73.apk
 ```
 
-连接支持调试的 Rokid 眼镜后，可用 `adb install -r /tmp/rokid-companion-0.72.apk` 安装。仓库包含源码、构建配置与安卓手机内置的公开配套 APK。眼镜 SDK 和签名材料在本地管理。
+连接支持调试的 Rokid 眼镜后，可用 `adb install -r /tmp/rokid-companion-0.73.apk` 安装。仓库包含源码、构建配置与安卓手机内置的公开配套 APK。眼镜 SDK 和签名材料在本地管理。
 
 ### 可选的家居和局域网更新
 

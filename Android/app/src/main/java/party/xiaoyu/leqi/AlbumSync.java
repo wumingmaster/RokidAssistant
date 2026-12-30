@@ -198,7 +198,7 @@ final class AlbumSync {
           File part = new File(dir, hash + ".part");
           long offset = part.length();
           try (RandomAccessFile file = new RandomAccessFile(part, "rw")) {
-            if (offset > size) {
+            if (LeqiCore.resume(size, offset) != offset) {
               file.setLength(0);
               offset = 0;
             }
@@ -211,7 +211,7 @@ final class AlbumSync {
             while (offset < size) {
               if (run != generation) return;
               byte[] block = wire.receive();
-              if (block.length > size - offset) throw new IOException("媒体大小变化");
+              if (!LeqiCore.block(size, offset, block.length)) throw new IOException("媒体大小变化");
               try {
                 file.write(block);
               } catch (IOException e) {
@@ -224,7 +224,7 @@ final class AlbumSync {
                     "同步"
                         + (video ? "视频" : "照片")
                         + " · "
-                        + (offset * 100 / size)
+                        + LeqiCore.mediaProgress(size, offset)
                         + "% · "
                         + MediaSize.display(offset)
                         + " / "

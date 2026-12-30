@@ -51,20 +51,22 @@ public class OrganizerWidget extends AppWidgetProvider {
     if (schedule
         && c.checkSelfPermission(Manifest.permission.READ_CALENDAR)
             == PackageManager.PERMISSION_GRANTED) {
-      long now = System.currentTimeMillis();
+      long now = System.currentTimeMillis(), until = now + 30L * 86400000;
       try (Cursor events =
           Instances.query(
               c.getContentResolver(),
-              new String[] {Instances.TITLE, Instances.BEGIN},
+              new String[] {Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY},
               now,
-              now + 30L * 86400000)) {
+              until)) {
         if (events != null) {
           StringBuilder b = new StringBuilder();
-          while (b.length() < 240 && events.moveToNext())
+          while (b.length() < 240 && events.moveToNext()) {
+            if (events.getInt(3) == 0 && !LeqiCore.eventVisible(events.getLong(1), events.getLong(2), now, until)) continue;
             b.append(DateFormat.getDateTimeInstance(3, 3).format(new Date(events.getLong(1))))
                 .append("  ")
                 .append(events.getString(0))
                 .append("\n");
+          }
           text = b.length() == 0 ? "最近 30 天暂无系统日程" : b.toString().trim();
         }
       } catch (RuntimeException ignored) {

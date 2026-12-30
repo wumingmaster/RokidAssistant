@@ -318,8 +318,10 @@ private final class GlassesCameraPreview: ObservableObject {
             let reply = message[range.upperBound...]
             switch reply.prefix(while: { $0.isASCII && $0.isLetter }) {
             case "saved":
-                let digits = reply.dropFirst("saved:".count).prefix { $0.isASCII && $0.isNumber }
-                guard reply.hasPrefix("saved:"), let photoID = Int64(digits), photoID > 0 else {
+                let photoID = Array(reply.utf8.prefix(257)).withUnsafeBufferPointer {
+                    lq_photo_id($0.baseAddress, $0.count)
+                }
+                guard photoID > 0 else {
                     finishShot("照片已保存在眼镜相册。更新眼镜配套到 0.66 后可自动同步。")
                     return
                 }
@@ -358,7 +360,7 @@ private enum CameraFrameReader {
             connection.receive(minimumIncompleteLength: 4, maximumLength: 4) { header, _, _, error in
                 guard error == nil, let header, header.count == 4 else { end(); return }
                 let length = header.withUnsafeBytes { Int(UInt32(bigEndian: $0.loadUnaligned(as: UInt32.self))) }
-                guard (32...1_048_576).contains(length) else { end(); return }
+                guard lq_viewfinder(Int64(length), 32) else { end(); return }
                 connection.receive(minimumIncompleteLength: length, maximumLength: length) { packet, _, _, error in
                     guard error == nil, let packet, packet.count == length,
                           let box = try? AES.GCM.SealedBox(combined: packet),

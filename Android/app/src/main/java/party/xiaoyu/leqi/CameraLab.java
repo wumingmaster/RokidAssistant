@@ -19,6 +19,7 @@ import org.opencv.android.Utils;
 import org.opencv.core.Mat;
 import org.opencv.imgproc.Imgproc;
 
+@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public final class CameraLab extends Activity {
   static final String[] MODES = {"夜景降噪", "星轨合成", "水平 360° 全景", "从视频生成慢镜头"};
   private int mode;
@@ -44,7 +45,7 @@ public final class CameraLab extends Activity {
     super.onCreate(state);
     mode = getIntent().getIntExtra("mode", 0);
     LinearLayout box = new LinearLayout(this);
-    box.setOrientation(1);
+    box.setOrientation(LinearLayout.VERTICAL);
     box.setPadding(24, 36, 24, 20);
     ScrollView scroll = new ScrollView(this);
     scroll.addView(box);
@@ -119,7 +120,7 @@ public final class CameraLab extends Activity {
       message.setText("请选择 13 张照片，包括最后一张闭合照片");
       return;
     }
-    if (mode != 3 && (sources.size() < 2 || sources.size() > 16)) {
+    if (mode != 3 && !LeqiCore.stackCount(sources.size())) {
       message.setText("请选择 2–16 张照片");
       return;
     }
@@ -292,9 +293,10 @@ public final class CameraLab extends Activity {
     } finally {
       extractor.release();
     }
-    if (fps < 45) throw new IOException("原视频不足 45 fps，请选择高帧率录像");
+    double ratio = LeqiCore.slowRatio(fps);
+    if (ratio == 0) throw new IOException("原视频不足 45 fps，请选择高帧率录像");
     int run = sequence;
-    float speed = 30f / fps;
+    float speed = (float) (1.0 / ratio);
     SonicAudioProcessor sound = new SonicAudioProcessor();
     sound.setSpeed(speed);
     Effects effects =

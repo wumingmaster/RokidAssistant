@@ -48,7 +48,13 @@ struct WatchHRVView: View {
                 message = "未读到近 7 天的 HRV。请在健康 App 检查心率变异性记录和乐奇助手的读取权限。"; return
             }
             let ms = sample.quantity.doubleValue(for: .secondUnit(with: .milli))
-            let text = "LEQI1:SDNN:\(Int(sample.endDate.timeIntervalSince1970)):\(Int((ms * 100).rounded()))"
+            let timestamp = Int64(sample.endDate.timeIntervalSince1970)
+            guard let value = Int32(exactly: (ms * 100).rounded()),
+                  lq_hrv(Int64(Date().timeIntervalSince1970), timestamp, value) else {
+                message = "这条 HRV 记录无法导入，请刷新后重试。"
+                return
+            }
+            let text = "LEQI1:SDNN:\(timestamp):\(value)"
             let code = CIFilter.qrCodeGenerator()
             code.message = Data(text.utf8)
             code.correctionLevel = "M"

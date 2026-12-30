@@ -62,7 +62,7 @@ final class HealthPanel {
     label(box,"心率取近 24 小时最新值，睡眠统计昨晚 18 点至今天中午。HRV 显示近 7 天最新样本。SDNN 和 RMSSD 为不同指标，均非压力评分。");
   }
   private boolean permitted(){
-    if(Build.VERSION.SDK_INT>=31)for(String p:RADIO)if(a.checkSelfPermission(p)!=0)return false;
+    if(Build.VERSION.SDK_INT>=31)for(String p:RADIO)if(a.checkSelfPermission(p)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return false;
     return true;
   }
   void localReceipt(){
@@ -86,10 +86,10 @@ final class HealthPanel {
   }
   void syncState(){
     boolean paired=WatchSync.paired(a);
-    automatic.setVisibility(paired?0:8);
+    automatic.setVisibility(paired ? android.view.View.VISIBLE : android.view.View.GONE);
     automatic.setText(WatchSync.summary(a));
     if(clear!=null)clearImported();
-    forget.setVisibility(paired?0:8);
+    forget.setVisibility(paired ? android.view.View.VISIBLE : android.view.View.GONE);
     if(receiver==null)receive.setText(!paired?RECEIVE:WatchSync.enabled(a)?"暂停手表自动同步":"开启手表自动同步");
   }
   private void toggleReceiver(){
@@ -157,7 +157,7 @@ final class HealthPanel {
     });
   }
   private void clearImported(){
-    clear.setVisibility(a.getSharedPreferences("watch-hrv",0).contains("sealed")?0:8);
+    clear.setVisibility(a.getSharedPreferences("watch-hrv",0).contains("sealed") ? android.view.View.VISIBLE : android.view.View.GONE);
   }
   private TextView label(LinearLayout b,String s) {
     TextView v=new TextView(a);
@@ -173,8 +173,8 @@ final class HealthPanel {
   }
   static boolean valid(String raw){
     if(raw==null||!raw.matches("LEQI1:SDNN:[0-9]{10}:[0-9]{1,6}"))return false;
-    String[] x=raw.split(":");long age=Instant.now().getEpochSecond()-Long.parseLong(x[2]);
-    return age>=-120 && age<=604800 && Integer.parseInt(x[3])>0;
+    String[] x=raw.split(":");
+    return LeqiCore.hrv(Instant.now().getEpochSecond(),Long.parseLong(x[2]),Integer.parseInt(x[3]));
   }
   void imported(String raw){
     if(!valid(raw)){status.setText("请扫描 iPhone 乐奇助手中的近 7 天 HRV 码。");return;}
@@ -231,7 +231,7 @@ final class HealthPanel {
     current=io.submit(()->{
       try {
         int count=0;
-        for(String p:PERMISSIONS)if(a.checkSelfPermission(p)==0)count++;
+        for(String p:PERMISSIONS)if(a.checkSelfPermission(p)==android.content.pm.PackageManager.PERMISSION_GRANTED)count++;
         int grants=count;
         JSONObject o=(Build.VERSION.SDK_INT>=34 && count>0)?new HealthReader(a).read():new JSONObject().put("ts",Instant.now().getEpochSecond());
         String raw=WatchStore.load(a);

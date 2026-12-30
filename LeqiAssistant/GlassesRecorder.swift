@@ -128,23 +128,12 @@ final class GlassesRecorder: ObservableObject {
         URL.documentsDirectory.appendingPathComponent("录音", isDirectory: true)
     }
 
-    private func waveFile() -> Data {
-        var file = Data("RIFF".utf8)
-        func append<T: FixedWidthInteger>(_ number: T) {
-            var value = number.littleEndian
-            withUnsafeBytes(of: &value) { file.append(contentsOf: $0) }
+    private func waveFile() throws -> Data {
+        var file = Data(count: 44)
+        let written = file.withUnsafeMutableBytes { raw in
+            lq_wave(raw.bindMemory(to: UInt8.self).baseAddress, Int64(samples.count), sampleRate)
         }
-        append(UInt32(samples.count + 36))
-        file.append(contentsOf: "WAVEfmt ".utf8)
-        append(UInt32(16))
-        append(UInt16(1))
-        append(UInt16(1))
-        append(sampleRate)
-        append(sampleRate * 2)
-        append(UInt16(2))
-        append(UInt16(16))
-        file.append(contentsOf: "data".utf8)
-        append(UInt32(samples.count))
+        guard written else { throw CocoaError(.fileWriteUnknown) }
         file.append(samples)
         return file
     }

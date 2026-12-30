@@ -37,7 +37,7 @@ final class AppUpdate {
   void check() {
     display(cache.getInt("build", 0), cache.getString("version", ""));
     long age = System.currentTimeMillis() - cache.getLong("checked", 0);
-    if ((age >= 0 && age < 6 * 60 * 60_000L) || checking || SystemClock.elapsedRealtime() < retryAfter)
+    if (!LeqiCore.updateDue(age, checking, SystemClock.elapsedRealtime(), retryAfter))
       return;
     checking = true;
     retryAfter = SystemClock.elapsedRealtime() + 5 * 60_000L;

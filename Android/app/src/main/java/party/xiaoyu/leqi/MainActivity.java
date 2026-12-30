@@ -507,7 +507,7 @@ public final class MainActivity extends Activity {
         box,
         "在日程小组件显示系统日历",
         () -> {
-          if (checkSelfPermission(android.Manifest.permission.READ_CALENDAR) != 0)
+          if (checkSelfPermission(android.Manifest.permission.READ_CALENDAR) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[] {android.Manifest.permission.READ_CALENDAR}, 87);
           else OrganizerWidget.updateAll(this);
         });
@@ -632,7 +632,7 @@ public final class MainActivity extends Activity {
     if (state == null) receiveAction(getIntent());
     else pendingAction = state.getString("pending_camera_action");
     if (android.os.Build.VERSION.SDK_INT == 28
-        && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != 0)
+        && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
       requestPermissions(new String[] {android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 88);
     android.content.SharedPreferences auth = getPreferences(0);
     if (getSharedPreferences("home-token", 0).contains("rokid")) {
@@ -1031,8 +1031,9 @@ public final class MainActivity extends Activity {
 
   private void updateStatus() {
     showConnections();
-    if (connected && bluetooth) {
-      if (setup.idle()) {
+    int action = LeqiCore.linkAction(connected, bluetooth, !setup.idle(), setup.ready());
+    if (action >= LeqiCore.OPEN) {
+      if (action == LeqiCore.OPEN) {
         link.getGlassDeviceInfo();
         setup.begin();
       }
@@ -1383,9 +1384,7 @@ public final class MainActivity extends Activity {
   private static String value(JSONObject devices, String name) {
     JSONObject obj = devices.optJSONObject(name);
     String x = obj == null || obj.isNull("state") ? "" : obj.optString("state", "");
-    return x.isEmpty() || x.equals("null") || x.equals("unknown") || x.equals("unavailable")
-        ? "--"
-        : x;
+    return LeqiCore.homeAvailable(x) ? x : "--";
   }
 
   private void refreshHome() {
@@ -1414,7 +1413,14 @@ public final class MainActivity extends Activity {
                 SecureHomeToken.save(this, token);
                 byte[] data;
                 try (java.io.InputStream in = c.getInputStream()) {
-                  data = in.readNBytes(256 * 1024);
+                  java.io.ByteArrayOutputStream body = new java.io.ByteArrayOutputStream();
+                  byte[] buf = new byte[8192];
+                  int count;
+                  while ((count = in.read(buf)) != -1) {
+                    if (body.size() + count > 256 * 1024) throw new java.io.IOException("家居数据过大");
+                    body.write(buf, 0, count);
+                  }
+                  data = body.toByteArray();
                 } finally {
                   c.disconnect();
                 }
@@ -1666,9 +1672,15 @@ public final class MainActivity extends Activity {
       } catch (Exception e) {
         value = "无法读取设备列表";
       }
-    if (value.equals("opened")) value = "已打开眼镜蓝牙设置";
-    if (value.equals("paused")) value = "播放已暂停";
-    if (value.equals("no_playback")) value = "眼镜没有正在播放的音频";
+    if (!p[0].equals("AUDIO_BT_SOURCES")) {
+      switch (LeqiCore.audioStatus(value)) {
+        case LeqiCore.OPENED: value = "已打开眼镜蓝牙设置"; break;
+        case LeqiCore.PAUSED: value = "播放已暂停"; break;
+        case LeqiCore.NO_PLAYBACK: value = "眼镜没有正在播放的音频"; break;
+        case LeqiCore.UNCONFIRMED: value = "已请求暂停，等待眼镜确认"; break;
+        case LeqiCore.BUSY: value = "上一条暂停操作仍在处理"; break;
+      }
+    }
     status.setText(value);
   }
 

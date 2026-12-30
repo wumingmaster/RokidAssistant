@@ -147,7 +147,7 @@ struct NightPhotoStackView: View {
                 }
                 if !picks.isEmpty { Text("已选 \(picks.count) 张").foregroundStyle(.secondary) }
                 Button("合成照片", systemImage: "sparkles", action: start)
-                    .disabled(picks.count < 2)
+                    .disabled(!lq_stack_count(Int64(picks.count)))
             } footer: {
                 Text(mode == .night
                      ? "选择 2–16 张同一构图的夜景原片。手机对齐后平均叠加，用于降低噪点。"
